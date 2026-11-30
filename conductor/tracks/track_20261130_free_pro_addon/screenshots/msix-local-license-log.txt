@@ -4,5 +4,8 @@
 [2026-11-30T03:10:42.766Z] [INFO ] [main] 라이선스: source=store Free addon=false price=-
 [2026-11-30T09:14:48.375Z] [INFO ] [main] 스토어 조회: owned=false addonFound=false price=- packageIdentity=true
 [2026-11-30T09:14:48.377Z] [INFO ] [main] 라이선스: source=store Free addon=false price=-
+[2026-11-30T09:37:16.472Z] [INFO ] [main] 스토어 조회: owned=false addonFound=false price=- packageIdentity=true catalogErro
+r=예외가 발생한 HRESULT: 0x803F6107
+[2026-11-30T09:37:16.473Z] [INFO ] [main] 라이선스: source=store Free addon=false price=-
 
 
