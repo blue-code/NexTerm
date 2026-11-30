@@ -237,3 +237,21 @@ export interface GitStatusResult {
   dirty: boolean;
   prNumber: number | null;
 }
+
+// ── Pro 라이선스 (main LicenseService ↔ 렌더러) ──
+
+export type PurchaseOutcome = 'purchased' | 'alreadyOwned' | 'cancelled' | 'failed' | 'unavailable';
+
+/** 라이선스 판단 출처: 스토어 조회 / 오프라인 캐시 / 스토어 밖 실행(개발·GitHub) / 아직 모름 */
+export type LicenseSource = 'store' | 'cache' | 'developer' | 'none';
+
+/** IPC license:get / license:refresh / license:changed 로 내려가는 스냅샷 */
+export interface LicenseSnapshot {
+  isPro: boolean;
+  source: LicenseSource;
+  /** 애드온 현지 통화 가격 (스토어가 준 그대로). 모르면 null */
+  price: string | null;
+  /** 스토어에서 애드온을 살 수 있는 상태인지 (가격을 읽었는지) */
+  addonAvailable: boolean;
+  checkedAt: number | null;
+}

@@ -1,13 +1,13 @@
 {
   "name": "nexterm",
-  "version": "1.0.14",
+  "version": "1.1.0",
   "description": "AI 코딩 에이전트를 위한 Windows 터미널 멀티플렉서",
   "main": "dist/main/main.js",
   "scripts": {
     "build:main": "tsc",
     "typecheck:renderer": "tsc -p tsconfig.renderer.json",
     "build:renderer": "npm run typecheck:renderer && node scripts/build-renderer.js",
-    "build": "npm run build:main && npm run build:renderer",
+    "build": "npm run build:main && npm run build:renderer && npm run build:store-helper",
     "start": "npm run build && electron .",
     "dev": "npm run build && electron . --dev",
     "dev:watch": "node scripts/build-renderer.js --watch",
@@ -18,7 +18,8 @@
     "dist:mac": "npm run build && electron-builder --mac",
     "dist:all": "npm run build && electron-builder --win --mac",
     "test": "vitest run",
-    "test:watch": "vitest"
+    "test:watch": "vitest",
+    "build:store-helper": "node scripts/build-store-helper.js"
   },
   "author": "",
   "license": "MIT",
@@ -49,7 +50,8 @@
       "dist/**/*",
       "src/renderer/**/*",
       "assets/**/*",
-      "node_modules/**/*"
+      "node_modules/**/*",
+      "!dist/store-helper/**"
     ],
     "asarUnpack": [
       "node_modules/node-pty/**/*"
@@ -77,7 +79,13 @@
       "icon": "assets/icon.png",
       "artifactName": "NexTerm-${version}-Setup.${ext}",
       "signDlls": false,
-      "sign": null
+      "sign": null,
+      "extraResources": [
+        {
+          "from": "dist/store-helper/NexTermStore.exe",
+          "to": "store-helper/NexTermStore.exe"
+        }
+      ]
     },
     "appx": {
       "applicationId": "NexTerm",

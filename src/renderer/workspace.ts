@@ -8,6 +8,7 @@ import { splitNodeAt, removeNodeFrom, type SplitNode } from './layout';
 import { destroyTerminal } from './terminal';
 import { requestSessionSave } from './session';
 import { t } from '../shared/i18n';
+import { guardNewWorkspace, guardNewPanel, guardFeature } from './pro';
 import type { PanelState } from '../shared/types';
 
 // IPC 리스너 해제 함수
@@ -15,7 +16,9 @@ let removeChildDetected: (() => void) | null = null;
 
 // ── 워크스페이스 CRUD ──
 
-export function createWorkspace(name?: string, cwd?: string): RuntimeWorkspace {
+export function createWorkspace(name?: string, cwd?: string): RuntimeWorkspace | null {
+  // 무료 한도(워크스페이스 3개). 마지막 워크스페이스를 닫아 0개가 된 경우는 항상 통과한다.
+  if (!guardNewWorkspace()) return null;
   const id = generateId();
   const panelId = generateId();
   const workspace: RuntimeWorkspace = {
@@ -102,6 +105,7 @@ export function splitPanel(
 
   const targetPanelId = state.focusedPanelId || ws.activePanelId;
   if (!targetPanelId) return;
+  if (!guardNewPanel(ws.panels.length)) return;
 
   const targetPanel = ws.panels.find((p: PanelState) => p.id === targetPanelId);
   const newPanelId = generateId();
@@ -165,6 +169,8 @@ export function closePanel(panelId: string): void {
 export function openBrowserPanel(url?: string): void {
   const ws = getActiveWorkspace();
   if (!ws) return;
+  // 내장 브라우저는 Pro. 기능 잠금을 먼저 봐야 안내 문구가 "패널 수"가 아니라 "브라우저"로 나온다.
+  if (!guardFeature('browser') || !guardNewPanel(ws.panels.length)) return;
 
   const panelId = generateId();
   const panel: PanelState = {
@@ -201,6 +207,7 @@ export function togglePanelZoom(): void {
 export function openMarkdownPanel(filePath: string): void {
   const ws = getActiveWorkspace();
   if (!ws) return;
+  if (!guardNewPanel(ws.panels.length)) return;
 
   const panelId = generateId();
   const fileName = filePath.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || 'Markdown';
@@ -265,6 +272,8 @@ export function initChildDetectListener(): void {
     const { commandLine } = payload as { commandLine: string };
     const ws = getActiveWorkspace();
     if (!ws) return;
+    // 패널 한도를 일부러 적용하지 않는다: main이 원래 콘솔 창을 이미 종료한 뒤라, 여기서 막으면
+    // 사용자가 띄운 프로세스가 그냥 사라진다. 사용자가 직접 늘리는 경로(분할·브라우저·마크다운)만 잠근다.
 
     const newPanelId = generateId();
     const activePanel = ws.panels.find(

@@ -1,0 +1,112 @@
+[
+  {
+    "name": "개발 실행이 임시 userData를 쓴다",
+    "ok": true,
+    "detail": "%TEMP%\\nexterm-ui-free-sTEaxA"
+  },
+  {
+    "name": "무료: 사이드바 Pro 버튼 표시",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "무료: 상태바 잠긴 사용량 칩 표시",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "무료: 워크스페이스 3개까지 생성",
+    "ok": true,
+    "detail": "count=3"
+  },
+  {
+    "name": "3개까지는 안내 창 없음",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "4번째 워크스페이스 → 안내 창",
+    "ok": true,
+    "detail": "무료 버전은 워크스페이스를 3개까지 열 수 있습니다."
+  },
+  {
+    "name": "4번째 워크스페이스는 생성되지 않음",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Esc로 안내 창 닫힘",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "무료: 패널 4개까지 분할",
+    "ok": true,
+    "detail": "panes=4"
+  },
+  {
+    "name": "4개까지는 안내 창 없음",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "5번째 패널 → 안내 창",
+    "ok": true,
+    "detail": "무료 버전은 워크스페이스마다 패널을 4개까지 열 수 있습니다."
+  },
+  {
+    "name": "5번째 패널은 생기지 않음",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "브라우저 패널 → 안내 창(브라우저 문구)",
+    "ok": true,
+    "detail": "내장 브라우저 패널은 Pro 기능입니다."
+  },
+  {
+    "name": "사용량 칩 클릭 → 안내 창",
+    "ok": true,
+    "detail": "AI 사용량(쿼터) 상태바는 Pro 기능입니다."
+  },
+  {
+    "name": "개발 실행 구매 → 스토어 설치본 안내 문구",
+    "ok": true,
+    "detail": "구매는 Microsoft Store 설치본에서만 할 수 있습니다."
+  },
+  {
+    "name": "Pro 테마 선택 → 안내 창",
+    "ok": true,
+    "detail": "이 테마는 Pro 기능입니다. 무료 버전은 Dark·Light 테마를 쓸 수 있습니다."
+  },
+  {
+    "name": "선택이 무료 테마로 되돌아감",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "무료 테마(light)는 안내 없이 적용",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Pro: 사이드바 Pro 버튼 숨김",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Pro: 잠긴 사용량 칩 없음",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Pro: 워크스페이스 5개 (한도 없음)",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Pro: 브라우저 패널 열림",
+    "ok": true,
+    "detail": ""
+  }
+]

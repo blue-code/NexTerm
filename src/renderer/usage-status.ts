@@ -16,6 +16,8 @@ import { formatRemaining, formatPercent } from '../shared/usage-format';
 import { escapeHtml } from './utils';
 import { t } from '../shared/i18n';
 import type { UsageProviderId, UsageSnapshot } from '../shared/types';
+import { canUseFeature } from '../shared/pro-features';
+import { isPro, openUpgrade } from './pro';
 
 // 메인 프로세스(usage-service.ts)가 만드는 고정 한국어 문자열 → i18n 키로 변환한다.
 // main은 아직 한국어 텍스트를 그대로 내려주므로(IPC 계약을 건드리지 않기 위해),
@@ -62,7 +64,18 @@ let lastSnapshots: UsageSnapshot[] = [];
 let refreshing = false;
 
 function visibleProviders(): UsageProviderId[] {
+  // 사용량 상태바는 Pro. 무료면 조회 자체를 하지 않는다(네트워크·토큰 접근도 없음).
+  if (!canUseFeature('usage', isPro())) return [];
   return state.settings?.usageVisibleProviders ?? ['claude'];
+}
+
+/** 무료 사용자용 잠긴 칩 — 눌렀을 때만 안내 창. 상태바에 상시 떠 있는 유일한 Pro 표시다. */
+function renderLockedChip(): void {
+  const el = document.getElementById('usage-status');
+  if (!el) return;
+  el.classList.remove('hidden');
+  el.innerHTML = `<button class="usage-locked" type="button" title="${escapeHtml(t('pro.reason.usage'))}">${escapeHtml(t('pro.usage_locked'))}</button>`;
+  el.querySelector('.usage-locked')?.addEventListener('click', () => openUpgrade('usage'));
 }
 
 function currentIntervalMs(): number {
@@ -80,7 +93,8 @@ export function initUsageStatus(): void {
 
 /** 언어 변경 시 호출 — 네트워크 재조회 없이 캐시된 스냅샷을 새 언어로 다시 그린다 */
 export function reapplyUsageLocale(): void {
-  if (lastSnapshots.length > 0) renderSnapshots(lastSnapshots);
+  if (!isPro()) renderLockedChip();
+  else if (lastSnapshots.length > 0) renderSnapshots(lastSnapshots);
 }
 
 /** 설정 변경(표시 항목/주기) 시 호출 — 사용량 영역 토글 + 폴링 재시작 */
@@ -97,6 +111,11 @@ export function applyUsageVisibility(): void {
   fitAllTerminals();
 
   stopPolling();
+  if (!isPro()) {
+    lastSnapshots = [];
+    renderLockedChip();
+    return;
+  }
   if (visible) {
     void refreshUsage(false);
     schedule();

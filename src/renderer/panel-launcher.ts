@@ -6,7 +6,8 @@
  * 자동 입력할 initialCommand를 함께 넘긴다.
  */
 import { state } from './state';
-import { splitPanel } from './workspace';
+import { splitPanel, getActiveWorkspace } from './workspace';
+import { guardNewPanel } from './pro';
 import { escapeHtml } from './utils';
 import { t } from '../shared/i18n';
 
@@ -64,6 +65,10 @@ export function openPanelLauncher(
   panelId: string,
   anchor: HTMLElement,
 ): void {
+  // 셸을 고른 뒤에 막히면 헛수고라, 팝업을 열기 전에 패널 한도부터 본다
+  const ws = getActiveWorkspace();
+  if (ws && !guardNewPanel(ws.panels.length)) return;
+
   pendingDirection = direction;
   pendingPanelId = panelId;
   state.focusedPanelId = panelId;

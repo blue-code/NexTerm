@@ -19,6 +19,7 @@ import { state } from './state';
 import { toggleTerminalSearch } from './search';
 import { promptRenameWorkspace } from './render';
 import { t } from '../shared/i18n';
+import { isPro, openUpgrade } from './pro';
 
 interface Command {
   id: string;
@@ -50,6 +51,8 @@ export function buildCommands(): Command[] {
       })) as string | null;
       if (filePath) openMarkdownPanel(filePath);
     }},
+    // 무료일 때만 보인다. 업그레이드 안내 창(구매·복원)을 연다.
+    ...(isPro() ? [] : [{ id: 'pro-upgrade', label: t('cmd.pro_upgrade'), shortcut: '', action: () => openUpgrade(null) }]),
   ];
 }
 

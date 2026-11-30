@@ -35,6 +35,7 @@ import { BrowserHistoryService } from './services/browser-history-service';
 import { UsageService } from './services/usage-service';
 import { AuthService } from './services/auth-service';
 import { WindowManagerService } from './services/window-manager-service';
+import { LicenseService, FileLicenseCache, StoreHelperGateway } from './services/license-service';
 import { IpcPipeServer } from './ipc/pipe-server';
 import { initFileLogging, createLogger, setLogLevel } from './services/logger';
 import {
@@ -138,6 +139,31 @@ function saveSettings(settings: AppSettings): void {
 
 let currentSettings: AppSettings = loadSettings();
 setLocale(currentSettings.language);
+
+// ── Pro 라이선스 ──
+// 스토어(MSIX) 설치본만 스토어에 묻는다. 그 밖(개발 실행, GitHub NSIS/Portable)은 개발자 모드 — 기본 Pro.
+// 개발 중 무료 화면 확인: `--license=free` 플래그 또는 NEXTERM_LICENSE=free (스토어 설치본에서는 무시).
+function developerLicenseOverride(): 'free' | 'pro' | null {
+  const flag = process.argv.find((a) => a.startsWith('--license='))?.split('=')[1];
+  const value = flag || process.env.NEXTERM_LICENSE;
+  return value === 'free' || value === 'pro' ? value : null;
+}
+
+const licenseService = new LicenseService({
+  gateway: process.windowsStore
+    ? new StoreHelperGateway(path.join(process.resourcesPath, 'store-helper', 'NexTermStore.exe'))
+    : null,
+  cache: new FileLicenseCache(path.join(app.getPath('userData'), 'license.json')),
+  developerOverride: process.windowsStore ? null : developerLicenseOverride(),
+});
+licenseService.onChange((snapshot) => windowManager.broadcast('license:changed', snapshot));
+
+/** 결제 창 부모로 쓸 HWND (10진 문자열). 64비트 핸들 버퍼를 읽는다. */
+function nativeHandleString(win: BrowserWindow | null): string | null {
+  if (!win || process.platform !== 'win32') return null;
+  const buf = win.getNativeWindowHandle();
+  return buf.length >= 8 ? buf.readBigUInt64LE(0).toString() : String(buf.readUInt32LE(0));
+}
 
 /**
  * 에이전트 이름 → 자동 재개(resume) 명령 매핑
@@ -323,6 +349,15 @@ function setupIpcHandlers(): void {
     saveSettings(currentSettings);
     windowManager.broadcast('settings:changed', currentSettings);
     return currentSettings;
+  });
+
+  // Pro 라이선스 — 조회는 메모리 스냅샷(캐시)을 즉시 주고, 스토어 확인은 refresh로 따로 한다
+  ipcMain.handle('license:get', () => licenseService.get());
+  ipcMain.handle('license:refresh', () => licenseService.refresh());
+  ipcMain.handle('license:purchase', async (event) => {
+    const res = await licenseService.purchase(nativeHandleString(BrowserWindow.fromWebContents(event.sender)));
+    log.info('Pro 구매 결과', res.result);
+    return res;
   });
 
   // AI 도구 사용량 조회 (하단 상태바) — 렌더러가 제공자별로 개별 호출한다
@@ -601,6 +636,8 @@ app.whenReady().then(() => {
   const win = createWindow();
   setupIpcHandlers();
   setupPipeServer();
+  // 스토어 라이선스 확인은 창 표시를 막지 않게 뒤에서 돈다. 바뀌면 license:changed로 알린다.
+  void licenseService.refresh().then((s) => log.info('라이선스', s.source, s.isPro ? 'Pro' : 'Free'));
 
   // 탐색기 "NexTerm으로 열기"로 폴더 경로를 인자로 첫 실행된 경우
   const initialFolder = extractFolderArg(process.argv);

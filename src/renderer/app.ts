@@ -31,6 +31,8 @@ import '../shared/locales/en';
 import '../shared/locales/ja';
 import '../shared/locales/zh';
 import type { AppSettings } from '../shared/types';
+import { initLicense, onLicenseChange, isPro, guardFeature, openUpgrade, renderProButton } from './pro';
+import { isThemeAvailable, effectiveTheme } from '../shared/pro-features';
 
 const log = createLogger('app');
 
@@ -50,7 +52,24 @@ const TRANSLATED_THEME_KEYS: Record<string, string> = {
 };
 function themeLabel(name: string): string {
   const key = TRANSLATED_THEME_KEYS[name];
-  return key ? t(key) : name.charAt(0).toUpperCase() + name.slice(1);
+  const label = key ? t(key) : name.charAt(0).toUpperCase() + name.slice(1);
+  // 무료 사용자에게 잠긴 테마는 목록에 남겨 두되 (Pro) 표시 — 골라 보면 업그레이드 안내가 뜬다
+  return isThemeAvailable(name, isPro()) ? label : `${label}${t('pro.theme_suffix')}`;
+}
+
+/** 라이선스가 바뀌었을 때(구매·복원·스토어 확인) 잠금이 걸린 화면 요소를 다시 적용한다 */
+function reapplyLicense(): void {
+  const saved = state.settings?.theme || 'dark';
+  const theme = effectiveTheme(saved, isPro());
+  applyTheme(theme);
+  const themeSelect = document.getElementById('setting-theme') as HTMLSelectElement | null;
+  if (themeSelect) {
+    themeSelect.querySelectorAll('option').forEach((opt) => { opt.textContent = themeLabel(opt.value); });
+    themeSelect.value = theme;
+  }
+  applyBackgroundImage(isPro() ? state.settings?.backgroundImage || '' : '');
+  applyUsageVisibility();
+  renderProButton();
 }
 
 // ── 렌더링 콜백 연결 ──
@@ -62,6 +81,7 @@ onLocaleChange(() => {
   renderSidebar();
   renderWorkspaceContent();
   reapplyUsageLocale();
+  renderProButton();
   // 테마 드롭다운은 동적 생성이라 data-i18n으로 못 잡으므로 값은 유지한 채 라벨만 갱신
   document.querySelectorAll<HTMLOptionElement>('#setting-theme option').forEach((opt) => {
     opt.textContent = themeLabel(opt.value);
@@ -162,10 +182,16 @@ async function initSettings(): Promise<void> {
       opt.textContent = themeLabel(name);
       themeSelect.appendChild(opt);
     }
-    themeSelect.value = state.settings?.theme || 'dark';
+    // 저장된 설정은 그대로 두고 적용만 무료 범위로 낮춘다 — Pro를 사면 원래 테마가 돌아온다
+    themeSelect.value = effectiveTheme(state.settings?.theme || 'dark', isPro());
     applyTheme(themeSelect.value);
     themeSelect.addEventListener('change', () => {
       const theme = themeSelect.value;
+      if (!isThemeAvailable(theme, isPro())) {
+        themeSelect.value = effectiveTheme(state.settings?.theme || 'dark', false);
+        guardFeature('themes');
+        return;
+      }
       if (!state.settings) state.settings = {} as AppSettings;
       state.settings.theme = theme;
       electronAPI.invoke('settings:set', { theme });
@@ -177,9 +203,14 @@ async function initSettings(): Promise<void> {
   const bgImageBrowse = document.getElementById('btn-bg-image-browse');
   if (bgImageInput) {
     bgImageInput.value = state.settings?.backgroundImage || '';
-    applyBackgroundImage(state.settings?.backgroundImage || '');
+    applyBackgroundImage(isPro() ? state.settings?.backgroundImage || '' : '');
     bgImageInput.addEventListener('change', () => {
       const imgPath = bgImageInput.value.trim();
+      // 지우는 건 무료도 허용, 새로 지정하는 것만 Pro
+      if (imgPath && !guardFeature('backgroundImage')) {
+        bgImageInput.value = state.settings?.backgroundImage || '';
+        return;
+      }
       if (!state.settings) state.settings = {} as AppSettings;
       state.settings.backgroundImage = imgPath;
       electronAPI.invoke('settings:set', { backgroundImage: imgPath });
@@ -188,6 +219,7 @@ async function initSettings(): Promise<void> {
   }
   if (bgImageBrowse) {
     bgImageBrowse.addEventListener('click', async () => {
+      if (!guardFeature('backgroundImage')) return;
       const result = await electronAPI.invoke('dialog:open-file', {
         filters: [{ name: '이미지', extensions: ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'] }],
       }) as string | null;
@@ -280,6 +312,7 @@ function initUIEvents(): void {
   document.getElementById('btn-close')?.addEventListener('click', () => electronAPI.send('window:close'));
 
   document.getElementById('btn-new-workspace')?.addEventListener('click', () => createWorkspace());
+  document.getElementById('btn-pro')?.addEventListener('click', () => openUpgrade(null));
   document.getElementById('btn-shortcuts')?.addEventListener('click', () => {
     document.getElementById('shortcuts-dialog')?.classList.toggle('hidden');
   });
@@ -351,6 +384,11 @@ async function init(): Promise<void> {
   initOpenPathListener();
   initAgentListeners();
 
+  // 라이선스를 설정보다 먼저: 테마·배경을 처음부터 무료/Pro에 맞게 적용해야 깜빡임이 없다.
+  // license:get은 main 메모리(캐시) 값을 바로 돌려주므로 시작을 늦추지 않는다.
+  await initLicense();
+  onLicenseChange(reapplyLicense);
+
   await initSettings();
   applyI18n();
 
@@ -368,6 +406,7 @@ async function init(): Promise<void> {
   initKeyboardShortcuts();
   initIpcCommands();
   initUsageStatus();
+  renderProButton();
 
   startPolling();
 

@@ -27,6 +27,9 @@ const ALLOWED_INVOKE = new Set([
   'keybindings:get',
   'keybindings:set',
   'usage:get',
+  'license:get',
+  'license:refresh',
+  'license:purchase',
 ]);
 
 const ALLOWED_SEND = new Set([
@@ -50,6 +53,7 @@ const ALLOWED_ON = new Set([
   'agent:status-changed',
   'file:changed',
   'workspace:open-path',
+  'license:changed',
 ]);
 
 // ── contextBridge로 안전한 API만 노출 ──

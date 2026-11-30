@@ -1969,3 +1969,137 @@ body.presentation-mode #workspace-content {
   background: var(--bg-hover);
   color: var(--text-primary);
 }
+
+/* ── Pro 업그레이드 안내 (src/renderer/pro.ts) ──
+   잠긴 기능을 눌렀을 때만 뜨는 작은 창. 설정 창과 같은 dialog 골격을 쓰고 폭만 줄였다. */
+#pro-dialog {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+#pro-dialog.hidden {
+  display: none;
+}
+
+.pro-container {
+  width: 380px;
+  max-width: calc(100vw - 32px);
+}
+
+.pro-reason {
+  font-size: 13px;
+  color: var(--text-primary);
+  margin-bottom: 12px;
+  line-height: 1.5;
+}
+
+.pro-benefits {
+  list-style: none;
+  margin: 0 0 16px;
+  padding: 0;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.pro-benefits li {
+  padding: 3px 0 3px 20px;
+  position: relative;
+}
+
+.pro-benefits li::before {
+  content: '✓';
+  position: absolute;
+  left: 2px;
+  color: var(--accent);
+}
+
+.pro-buy {
+  width: 100%;
+  padding: 10px 12px;
+  border: none;
+  border-radius: 8px;
+  background: var(--accent);
+  color: var(--bg-primary);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pro-buy:disabled,
+.pro-restore:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.pro-once {
+  margin: 6px 0 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.pro-actions {
+  display: flex;
+  justify-content: space-between;
+}
+
+.pro-link {
+  background: none;
+  border: none;
+  padding: 4px 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.pro-status {
+  min-height: 18px;
+  margin-top: 10px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.pro-status[data-kind='ok'] { color: var(--accent); }
+.pro-status[data-kind='error'] { color: #f7768e; }
+
+/* 사이드바 하단 Pro 버튼 — 무료일 때만 보인다. 눈에 띄되 다른 아이콘보다 크지 않게. */
+.pro-chip {
+  padding: 2px 10px;
+  border: 1px solid var(--accent-dim);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pro-chip:hover {
+  background: var(--accent-dim);
+  color: var(--text-primary);
+}
+
+.pro-chip.hidden {
+  display: none;
+}
+
+/* 상태바의 잠긴 사용량 칩 */
+.usage-locked {
+  background: none;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  padding: 0 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.usage-locked:hover {
+  color: var(--accent);
+  border-color: var(--accent-dim);
+}
