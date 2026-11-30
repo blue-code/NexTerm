@@ -84,6 +84,21 @@ npm run test:watch     # Vitest 감시 모드
 | `src/renderer/render.ts` | 사이드바/콘텐츠 DOM 렌더링 |
 | `src/renderer/themes.ts` | 6종 테마 정의 (xterm 색상 + CSS 변수) |
 | `src/shared/types.ts` | 공유 타입, IPC_CHANNELS 상수 |
+| `src/shared/pro-features.ts` | 무료/Pro 경계(무료 한도·무료 테마) — 숫자는 여기 한 곳만 |
+| `src/main/services/license-service.ts` | Pro 라이선스 판단(애드온 소유·오프라인 캐시·세션 래치) + 스토어 도우미 게이트웨이 |
+| `src/renderer/pro.ts` | 잠금 함수(guard*)와 업그레이드 안내 창 |
+| `native/store-helper/NexTermStore.cs` | StoreContext를 대신 호출하는 도우미 exe (`npm run build`가 빌드) |
+
+## 무료 / Pro (Microsoft Store)
+
+스토어 앱은 무료 + Durable 애드온 `nexterm_pro`(평생 이용권) 구조다. 상세 설계: `conductor/tracks/track_20261130_free_pro_addon/`.
+
+- 무료: 워크스페이스 3개, 워크스페이스당 패널 4개, Dark·Light 테마. Pro: 무제한 + 내장 브라우저 + AI 사용량 상태바 + 나머지 테마·배경 이미지.
+- Pro 판단은 **애드온 소유만** 본다. 앱 본체 라이선스(IsActive && !IsTrial)는 Free 앱이면 모든 설치자가 만족하므로 쓰지 않는다.
+- 스토어 접근은 `NexTermStore.exe`(.NET Framework 4.8, csc로 빌드)를 자식 프로세스로 띄워 stdout JSON을 받는다. MSIX 앱의 자식 프로세스는 패키지 ID를 물려받는다(로그의 `packageIdentity=true`로 확인).
+- `process.windowsStore`가 아니면(개발 실행, GitHub NSIS/Portable) 개발자 모드 = 기본 Pro. 무료 화면 확인은 `--license=free`(또는 `NEXTERM_LICENSE=free`).
+- 새 사용자 진입점(패널·워크스페이스를 늘리는 경로, Pro 기능)을 추가하면 `pro.ts`의 guard 함수를 거치게 할 것. 세션 복원은 일부러 한도를 적용하지 않는다.
+- UI 점검: `node scripts/ui-smoke-pro.js <스크린숏 폴더> <playwright-core 경로>` (임시 userData 사용).
 
 ## 테마 시스템
 
