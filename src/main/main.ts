@@ -151,7 +151,10 @@ function developerLicenseOverride(): 'free' | 'pro' | null {
 
 const licenseService = new LicenseService({
   gateway: process.windowsStore
-    ? new StoreHelperGateway(path.join(process.resourcesPath, 'store-helper', 'NexTermStore.exe'))
+    ? new StoreHelperGateway(
+      path.join(process.resourcesPath, 'store-helper', 'NexTermStore.exe'),
+      (line) => log.info(line),
+    )
     : null,
   cache: new FileLicenseCache(path.join(app.getPath('userData'), 'license.json')),
   developerOverride: process.windowsStore ? null : developerLicenseOverride(),
@@ -356,7 +359,7 @@ function setupIpcHandlers(): void {
   ipcMain.handle('license:refresh', () => licenseService.refresh());
   ipcMain.handle('license:purchase', async (event) => {
     const res = await licenseService.purchase(nativeHandleString(BrowserWindow.fromWebContents(event.sender)));
-    log.info('Pro 구매 결과', res.result);
+    log.info(`Pro 구매 결과: ${res.result} → ${res.snapshot.isPro ? 'Pro' : 'Free'}`);
     return res;
   });
 
@@ -637,7 +640,7 @@ app.whenReady().then(() => {
   setupIpcHandlers();
   setupPipeServer();
   // 스토어 라이선스 확인은 창 표시를 막지 않게 뒤에서 돈다. 바뀌면 license:changed로 알린다.
-  void licenseService.refresh().then((s) => log.info('라이선스', s.source, s.isPro ? 'Pro' : 'Free'));
+  void licenseService.refresh().then((s) => log.info(`라이선스: source=${s.source} ${s.isPro ? 'Pro' : 'Free'} addon=${s.addonAvailable} price=${s.price ?? '-'}`));
 
   // 탐색기 "NexTerm으로 열기"로 폴더 경로를 인자로 첫 실행된 경우
   const initialFolder = extractFolderArg(process.argv);

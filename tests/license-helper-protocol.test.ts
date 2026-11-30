@@ -7,13 +7,18 @@ import { parseStatusOutput, parsePurchaseOutput } from '../src/main/services/lic
 describe('parseStatusOutput', () => {
   it('정상 응답', () => {
     expect(parseStatusOutput('{"ok":true,"owned":true,"addonFound":true,"price":"₩1,400"}\r\n')).toEqual({
-      owned: true, addonFound: true, price: '₩1,400',
+      owned: true, addonFound: true, price: '₩1,400', packageIdentity: null,
     });
+  });
+
+  it('packageIdentity 진단 필드를 읽는다 (없으면 null)', () => {
+    expect(parseStatusOutput('{"ok":true,"owned":false,"addonFound":true,"price":null,"packageIdentity":true}').packageIdentity).toBe(true);
+    expect(parseStatusOutput('{"ok":true,"owned":false,"addonFound":true,"price":null}').packageIdentity).toBeNull();
   });
 
   it('가격 null 허용', () => {
     expect(parseStatusOutput('{"ok":true,"owned":false,"addonFound":false,"price":null}')).toEqual({
-      owned: false, addonFound: false, price: null,
+      owned: false, addonFound: false, price: null, packageIdentity: null,
     });
   });
 

@@ -1,0 +1,6 @@
+﻿
+[2026-11-30T03:08:11.600Z] [INFO ] [main] 라이선스
+[2026-11-30T03:10:42.765Z] [INFO ] [main] 스토어 조회: owned=false addonFound=false price=- packageIdentity=true
+[2026-11-30T03:10:42.766Z] [INFO ] [main] 라이선스: source=store Free addon=false price=-
+
+

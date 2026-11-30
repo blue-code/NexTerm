@@ -26,6 +26,8 @@ export interface StoreStatus {
   /** 스토어가 애드온을 돌려줬는지. 인증 전·판매 지역 밖이면 false */
   addonFound: boolean;
   price: string | null;
+  /** 진단용(로그): 도우미가 패키지 ID 안에서 돌았는지. 모르면 null/생략 */
+  packageIdentity?: boolean | null;
 }
 
 export interface StoreGateway {
@@ -193,15 +195,30 @@ const PURCHASE_TIMEOUT_MS = 15 * 60_000;
 
 /** 패키지에 같이 들어가는 NexTermStore.exe를 자식 프로세스로 실행한다 (패키지 ID 상속) */
 export class StoreHelperGateway implements StoreGateway {
-  constructor(private readonly exePath: string) {}
+  /** log: 파일 로거는 추가 인자를 버리므로 완성된 문자열 한 줄을 받는다 */
+  constructor(private readonly exePath: string, private readonly log: (line: string) => void = () => {}) {}
 
   async status(): Promise<StoreStatus> {
-    return parseStatusOutput(await this.run(['status'], STATUS_TIMEOUT_MS));
+    try {
+      const s = parseStatusOutput(await this.run(['status'], STATUS_TIMEOUT_MS));
+      this.log(`스토어 조회: owned=${s.owned} addonFound=${s.addonFound} price=${s.price ?? '-'} packageIdentity=${s.packageIdentity ?? '?'}`);
+      return s;
+    } catch (err) {
+      this.log(`스토어 조회 실패(캐시 사용): ${err instanceof Error ? err.message : String(err)}`);
+      throw err;
+    }
   }
 
   async purchase(hwnd: string | null): Promise<PurchaseOutcome> {
     const args = hwnd ? ['purchase', hwnd] : ['purchase'];
-    return parsePurchaseOutput(await this.run(args, PURCHASE_TIMEOUT_MS));
+    const stdout = await this.run(args, PURCHASE_TIMEOUT_MS).catch((err) => {
+      this.log(`구매 도우미 실행 실패: ${err instanceof Error ? err.message : String(err)}`);
+      return '';
+    });
+    const result = parsePurchaseOutput(stdout);
+    // detail(스토어 확장 오류)을 남겨야 플라이트에서 실패 원인을 볼 수 있다
+    this.log(`구매 결과: ${result} ${stdout.trim().slice(0, 300)}`);
+    return result;
   }
 
   private run(args: string[], timeout: number): Promise<string> {

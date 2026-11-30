@@ -7,7 +7,7 @@
 //  - .NET Framework 4.8(Windows 기본 탑재) + Windows.winmd 참조라 런타임을 따로 배포하지 않는다.
 //
 // 출력 계약(stdout 한 줄 JSON, 종료 코드는 항상 0 — 실패도 JSON으로 알린다):
-//   status            → {"ok":true,"owned":bool,"addonFound":bool,"price":"$0.99"|null}
+//   status            → {"ok":true,"owned":bool,"addonFound":bool,"price":"$0.99"|null,"packageIdentity":bool}
 //   purchase <hwnd>   → {"ok":true,"result":"purchased|alreadyOwned|cancelled|failed|unavailable","detail":"..."}
 //   실패              → {"ok":false,"error":"..."}
 // 파싱은 src/main/services/license-helper-protocol.ts가 맡는다. 필드를 바꾸면 그쪽 테스트도 같이 바꿀 것.
@@ -97,7 +97,20 @@ namespace NexTermStore
             }
 
             return "{\"ok\":true,\"owned\":" + Bool(owned) + ",\"addonFound\":" + Bool(found) +
-                   ",\"price\":" + Str(price) + "}";
+                   ",\"price\":" + Str(price) + ",\"packageIdentity\":" + Bool(HasPackageIdentity()) + "}";
+        }
+
+        // 진단용. 패키지 밖에서도 StoreContext는 예외 없이 "미소유"를 돌려주기 때문에, 이 값이 없으면
+        // 플라이트 설치본에서 자식 프로세스가 패키지 ID를 물려받았는지 로그로 확인할 길이 없다.
+        private const int AppModelErrorNoPackage = 15700;
+
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        private static extern int GetCurrentPackageFullName(ref uint packageFullNameLength, StringBuilder packageFullName);
+
+        private static bool HasPackageIdentity()
+        {
+            uint length = 0;
+            return GetCurrentPackageFullName(ref length, null) != AppModelErrorNoPackage;
         }
 
         private static async Task<string> PurchaseAsync(IntPtr hwnd)

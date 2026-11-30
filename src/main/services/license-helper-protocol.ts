@@ -30,6 +30,8 @@ export function parseStatusOutput(stdout: string): StoreStatus {
     owned: obj.owned,
     addonFound: obj.addonFound,
     price: typeof obj.price === 'string' && obj.price ? obj.price : null,
+    // 진단용: 도우미 프로세스가 패키지 ID를 물려받았는지. 판단에는 쓰지 않고 로그로만 남긴다.
+    packageIdentity: typeof obj.packageIdentity === 'boolean' ? obj.packageIdentity : null,
   };
 }
 
