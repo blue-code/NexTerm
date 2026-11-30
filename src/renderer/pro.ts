@@ -24,6 +24,8 @@ let license: LicenseSnapshot = {
   isPro: false, source: 'none', price: null, addonAvailable: false, checkedAt: null, revision: -1, lastCheck: null,
 };
 const changeListeners: Array<() => void> = [];
+// 앱 전체의 열린 창 수 (main이 app:window-count로 알려 줌). 무료 워크스페이스 한도를 창 전체로 계산하는 데 쓴다.
+let windowCount = 1;
 let dialogEl: HTMLElement | null = null;
 let busy = false;
 
@@ -44,6 +46,7 @@ export function onLicenseChange(cb: () => void): void {
 export async function initLicense(): Promise<void> {
   // 구독을 먼저 건다 — license:get 응답과 구독 사이에 바뀐 변경을 놓치지 않게. 순서는 revision으로 정리한다.
   electronAPI.on('license:changed', (payload: unknown) => setLicense(payload as LicenseSnapshot));
+  electronAPI.on('app:window-count', (n: unknown) => { if (typeof n === 'number' && n > 0) windowCount = n; });
   // 창 개수 한도처럼 main이 판단하는 잠금은 main이 안내 창을 열어 달라고 요청한다
   electronAPI.on('license:upgrade-request', (payload: unknown) => {
     openUpgrade(((payload as { feature?: ProFeature } | null)?.feature) ?? null);
@@ -72,8 +75,11 @@ function setLicense(next: LicenseSnapshot, quiet = false): void {
 // ── 잠금 확인 (true면 진행, false면 안내 창을 띄우고 중단) ──
 
 export function guardNewWorkspace(): boolean {
-  if (canCreateWorkspace(state.workspaces.length, license.isPro)) return true;
-  openUpgrade('workspaces');
+  // 워크스페이스가 0개면(마지막을 닫음, 첫 실행) 기본 워크스페이스는 항상 허용 — 빈 창이 남지 않게
+  if (state.workspaces.length === 0) return true;
+  if (canCreateWorkspace(state.workspaces.length, license.isPro, windowCount)) return true;
+  // 창이 여러 개라 막힌 경우엔 그 이유를 보여 준다
+  openUpgrade(windowCount > FREE_LIMITS.windows ? 'windows' : 'workspaces');
   return false;
 }
 

@@ -132,6 +132,9 @@ async function splitOnce(win) {
   const pro = await launch('pro');
   check('Pro: 사이드바 Pro 버튼 숨김', !(await pro.win.isVisible('#btn-pro')));
   check('Pro: 잠긴 사용량 칩 없음', (await pro.win.locator('.usage-locked').count()) === 0);
+  // 첫 조회 결과가 실제로 그려지는지 (codex-review-2 #1: 시작 조회가 버려지던 회귀). 성공·실패 모두 .usage-group으로 그려진다.
+  const usageShown = await pro.win.waitForSelector('#usage-status .usage-group', { timeout: 10_000 }).then(() => true).catch(() => false);
+  check('Pro: 사용량 상태바 첫 조회가 표시됨', usageShown);
   while ((await workspaceCount(pro.win)) < 5) {
     await pro.win.click('#btn-new-workspace');
     await pro.win.waitForTimeout(300);
@@ -155,7 +158,9 @@ async function splitOnce(win) {
   check('무료로 복원: webview를 만들지 않음', webviewCount === 0, 'webview=' + webviewCount);
   await shot(back.win, '08-restored-browser-locked.png');
   if (lockedCount >= 1) {
-    await back.win.click('.browser-locked .pro-chip');
+    // 복원 직후 레이아웃이 한 번 더 그려지며 버튼이 교체될 수 있어(라이선스 반영 재렌더) 보일 때까지 기다린다
+    await back.win.waitForTimeout(1000);
+    await back.win.locator('.browser-locked .pro-chip').first().click({ timeout: 10_000 });
     await back.win.waitForTimeout(300);
     check('잠긴 브라우저의 버튼 → 안내 창', await dialogVisible(back.win), await dialogReason(back.win));
   }

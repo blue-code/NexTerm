@@ -97,6 +97,7 @@ npm run test:watch     # Vitest 감시 모드
 - Pro 판단은 **애드온 소유만** 본다. 앱 본체 라이선스(IsActive && !IsTrial)는 Free 앱이면 모든 설치자가 만족하므로 쓰지 않는다.
 - 스토어 접근은 `NexTermStore.exe`(.NET Framework 4.8, csc로 빌드)를 자식 프로세스로 띄워 stdout JSON을 받는다. MSIX 앱의 자식 프로세스는 패키지 ID를 물려받는다(로그의 `packageIdentity=true`로 확인).
 - `process.windowsStore`가 아니면(개발 실행, GitHub NSIS/Portable) 개발자 모드 = 기본 Pro. 무료 화면 확인은 `--license=free`(또는 `NEXTERM_LICENSE=free`).
+- 무료는 창 1개(`nt new-window`는 `pro-required` 오류), 배치 파일 `start`로 뜬 새 콘솔을 패널로 가로채지 않는다(원래 콘솔 창 유지). Pro에서 무료로 내려가 창이 여러 개면 새 워크스페이스를 만들 수 없다.
 - 새 사용자 진입점(패널·워크스페이스를 늘리는 경로, Pro 기능)을 추가하면 `pro.ts`의 guard 함수를 거치게 할 것. 세션 복원은 일부러 한도를 적용하지 않는다.
 - UI 점검: `node scripts/ui-smoke-pro.js <스크린숏 폴더> <playwright-core 경로>` (임시 userData 사용).
 

@@ -28,6 +28,8 @@ export interface StoreStatus {
   price: string | null;
   /** 진단용(로그): 도우미가 패키지 ID 안에서 돌았는지. 모르면 null/생략 */
   packageIdentity?: boolean | null;
+  /** 진단용(로그): 가격 조회 지연·오류 메시지 */
+  catalogError?: string | null;
 }
 
 export interface StoreGateway {
@@ -91,8 +93,14 @@ export class LicenseService {
 
     const cached = this.safeReadCache();
     this.purchasedAt = cached?.purchasedAt ?? null;
+    // 구매 유예로만 저장된 Pro는 유예가 살아 있을 때만 인정한다(만료·미래 시각이면 무료로 시작)
+    let cachedPro = cached?.isPro ?? false;
+    if (this.purchasedAt !== null && !this.inPurchaseGrace()) {
+      this.purchasedAt = null;
+      cachedPro = false;
+    }
     this.snapshot = cached
-      ? { ...base, isPro: cached.isPro, source: 'cache', price: cached.price, checkedAt: cached.checkedAt }
+      ? { ...base, isPro: cachedPro, source: 'cache', price: cached.price, checkedAt: cached.checkedAt }
       : { ...base, isPro: false, source: 'none', price: null, checkedAt: null };
   }
 
@@ -132,7 +140,7 @@ export class LicenseService {
       this.latched = true;
       this.purchasedAt = this.now();
       this.update({ ...this.snapshot, isPro: true, source: 'store', checkedAt: this.now() });
-      this.safeWriteCache();
+      this.safeWriteCache(true);
     }
     return { result, snapshot: this.get() };
   }
@@ -151,6 +159,13 @@ export class LicenseService {
     } catch {
       // 오프라인·스토어 오류: 지금 상태(=캐시에서 읽은 값)를 유지한다. 캐시는 건드리지 않는다.
       const source = this.snapshot.source === 'none' || this.snapshot.source === 'store' ? this.snapshot.source : 'cache';
+      // 단, 구매 유예가 그사이 끝났으면 오프라인이어도 유예로 얻은 Pro는 내린다(실행 중 만료 반영)
+      if (this.purchasedAt !== null && !this.inPurchaseGrace()) {
+        this.purchasedAt = null;
+        this.update({ ...this.snapshot, isPro: this.latched, source, lastCheck: 'failed' });
+        this.safeWriteCache(false);
+        return this.get();
+      }
       this.update({ ...this.snapshot, source, lastCheck: 'failed' });
       return this.get();
     }
@@ -159,9 +174,12 @@ export class LicenseService {
     const grace = !status.owned && this.inPurchaseGrace();
     if (status.owned || !grace) this.purchasedAt = null;
 
+    // 영구 캐시에는 스토어 소유 확인 또는 살아 있는 구매 유예만 남긴다. 세션 래치는 화면에만 적용한다
+    // (래치를 저장하면 다음 오프라인 시작에서 근거 없이 Pro로 살아난다).
+    const persistedPro = status.owned || grace;
     // 앱 본체 라이선스 필드가 섞여 와도 owned만 본다 (파일 상단 규칙 참고)
     this.update({
-      isPro: status.owned || this.latched || grace,
+      isPro: persistedPro || this.latched,
       source: 'store',
       price: status.price ?? this.snapshot.price,
       addonAvailable: status.addonFound,
@@ -169,7 +187,7 @@ export class LicenseService {
       revision: this.snapshot.revision,
       lastCheck: 'ok',
     });
-    this.safeWriteCache();
+    this.safeWriteCache(persistedPro);
     return this.get();
   }
 
@@ -191,10 +209,11 @@ export class LicenseService {
     }
   }
 
-  private safeWriteCache(): void {
+  /** isPro: 캐시에 남길 값 — 화면 상태(래치 포함)와 다를 수 있다 */
+  private safeWriteCache(isPro: boolean): void {
     try {
       this.cache.write({
-        isPro: this.snapshot.isPro,
+        isPro,
         checkedAt: this.snapshot.checkedAt ?? this.now(),
         price: this.snapshot.price,
         ...(this.purchasedAt !== null ? { purchasedAt: this.purchasedAt } : {}),
@@ -244,7 +263,7 @@ export class StoreHelperGateway implements StoreGateway {
   async status(): Promise<StoreStatus> {
     try {
       const s = parseStatusOutput(await this.run(['status'], STATUS_TIMEOUT_MS));
-      this.log(`스토어 조회: owned=${s.owned} addonFound=${s.addonFound} price=${s.price ?? '-'} packageIdentity=${s.packageIdentity ?? '?'}`);
+      this.log(`스토어 조회: owned=${s.owned} addonFound=${s.addonFound} price=${s.price ?? '-'} packageIdentity=${s.packageIdentity ?? '?'} catalogError=${s.catalogError ?? '-'}`);
       return s;
     } catch (err) {
       this.log(`스토어 조회 실패(캐시 사용): ${err instanceof Error ? err.message : String(err)}`);

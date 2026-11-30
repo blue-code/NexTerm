@@ -15,6 +15,7 @@
 //
 // C# 5 문법만 쓴다(문자열 보간·?. 없음). VS Build Tools가 없을 때 Windows 기본 csc(C# 5)로도 빌드되게.
 using System;
+using System.Diagnostics;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -41,6 +42,8 @@ namespace NexTermStore
         // 가격(카탈로그) 조회는 네트워크를 탄다. 늦어도 소유 여부 응답까지 막지 않게 따로 끊는다.
         // main의 status 제한 시간(20초)보다 충분히 짧아야 한다.
         private const int CatalogTimeoutMs = 8000;
+        // status 전체 예산. main(license-service.ts STATUS_TIMEOUT_MS = 20초)보다 충분히 짧게 — 프로세스 기동 시간 포함.
+        private const int StatusBudgetMs = 15000;
 
         private static string _json;
         private static ApplicationContext _loop;
@@ -106,41 +109,22 @@ namespace NexTermStore
 
         private static async Task<string> StatusAsync()
         {
+            Stopwatch clock = Stopwatch.StartNew();
             StoreContext context = StoreContext.GetDefault();
             // 스토어는 오프라인에서도 캐시된 라이선스를 돌려준다.
             StoreAppLicense license = await context.GetAppLicenseAsync().AsTask();
             bool owned = license.AddOnLicenses.Values.Any(
                 l => l.IsActive && string.Equals(l.InAppOfferToken, ProductId, StringComparison.OrdinalIgnoreCase));
 
-            string price = null;
-            bool found = false;
-            string catalogError = null;
-            Task<CatalogResult> catalog = FindAsync(context);
-            Task first = await Task.WhenAny(catalog, Task.Delay(CatalogTimeoutMs));
-            if (first != catalog)
-            {
-                catalogError = "catalog timeout";
-            }
-            else
-            {
-                try
-                {
-                    CatalogResult r = await catalog;
-                    catalogError = r.Error;
-                    if (r.Product != null)
-                    {
-                        found = true;
-                        price = r.Product.Price.FormattedPrice;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    catalogError = ex.Message;
-                }
-            }
+            // 소유 여부는 이미 확보했다. 가격 조회에는 전체 예산에서 남은 시간만 준다 — main이 20초에 도우미를
+            // 끊기 전에 반드시 JSON을 내보내야 소유 응답이 버려지지 않는다.
+            int remaining = (int)Math.Min(CatalogTimeoutMs, StatusBudgetMs - clock.ElapsedMilliseconds);
+            CatalogResult catalog = await FindAsync(context, remaining);
+            bool found = catalog.Product != null;
+            string price = found ? catalog.Product.Price.FormattedPrice : null;
 
             return "{\"ok\":true,\"owned\":" + Bool(owned) + ",\"addonFound\":" + Bool(found) +
-                   ",\"price\":" + Str(price) + ",\"catalogError\":" + Str(catalogError) +
+                   ",\"price\":" + Str(price) + ",\"catalogError\":" + Str(catalog.Error) +
                    ",\"packageIdentity\":true}";
         }
 
@@ -166,7 +150,8 @@ namespace NexTermStore
                 ((IInitializeWithWindow)(object)context).Initialize(hwnd);
             }
 
-            CatalogResult found = await FindAsync(context);
+            // 결제 창이 뜨기 전 단계(상품 찾기)는 짧게 끊는다. 긴 대기는 사용자가 결제 창을 다루는 동안만 허용.
+            CatalogResult found = await FindAsync(context, CatalogTimeoutMs);
             if (found.Error != null)
             {
                 // 네트워크·스토어 서버 오류는 "판매 안 함"과 다르다. 사용자에게 다시 시도하라고 안내하도록 failed.
@@ -177,6 +162,7 @@ namespace NexTermStore
                 return Result("unavailable", "add-on not found");
             }
 
+            // 여기의 await는 Start()가 잡은 WinForms 컨텍스트로 돌아온 뒤라 UI 스레드에서 결제 창을 연다.
             StorePurchaseResult result = await found.Product.RequestPurchaseAsync().AsTask();
             string detail = result.ExtendedError != null ? result.ExtendedError.Message : "";
             switch (result.Status)
@@ -194,10 +180,45 @@ namespace NexTermStore
             public string Error;
         }
 
-        private static async Task<CatalogResult> FindAsync(StoreContext context)
+        /// <summary>
+        /// 애드온 상품 조회. timeoutMs 안에 끝나지 않으면 취소를 요청하고 "catalog timeout"을 돌려준다.
+        /// 내부 await는 ConfigureAwait(false) — 시간 초과 뒤 늦게 끝나는 작업이 종료 중인 UI 컨텍스트로 돌아가지 않게.
+        /// 호출한 쪽의 await는 자기 컨텍스트(UI)로 복귀하므로 결제 호출의 스레드 요건에는 영향이 없다.
+        /// </summary>
+        private static async Task<CatalogResult> FindAsync(StoreContext context, int timeoutMs)
         {
-            StoreProductQueryResult result = await context.GetAssociatedStoreProductsAsync(new[] { "Durable" }).AsTask();
             CatalogResult r = new CatalogResult();
+            if (timeoutMs <= 0)
+            {
+                r.Error = "catalog timeout";
+                return r;
+            }
+
+            CancellationTokenSource cts = new CancellationTokenSource();
+            Task<StoreProductQueryResult> query =
+                context.GetAssociatedStoreProductsAsync(new[] { "Durable" }).AsTask(cts.Token);
+            Task first = await Task.WhenAny(query, Task.Delay(timeoutMs)).ConfigureAwait(false);
+            if (first != query)
+            {
+                cts.Cancel();
+                // 늦은 완료·취소·오류는 관찰만 하고 버린다(관찰되지 않은 예외 방지)
+                Task observed = query.ContinueWith(t => { var ignored = t.Exception; }, TaskContinuationOptions.ExecuteSynchronously);
+                GC.KeepAlive(observed);
+                r.Error = "catalog timeout";
+                return r;
+            }
+
+            StoreProductQueryResult result;
+            try
+            {
+                result = await query.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                r.Error = ex.Message;
+                return r;
+            }
+
             if (result.ExtendedError != null)
             {
                 r.Error = result.ExtendedError.Message;
@@ -208,7 +229,6 @@ namespace NexTermStore
                 p => string.Equals(p.InAppOfferToken, ProductId, StringComparison.OrdinalIgnoreCase));
             return r;
         }
-
 
         private static string Result(string result, string detail)
         {

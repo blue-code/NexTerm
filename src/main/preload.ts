@@ -55,6 +55,7 @@ const ALLOWED_ON = new Set([
   'workspace:open-path',
   'license:changed',
   'license:upgrade-request',
+  'app:window-count',
 ]);
 
 // ── contextBridge로 안전한 API만 노출 ──

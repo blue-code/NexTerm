@@ -61,7 +61,8 @@ const MIN_INTERVAL_SEC = 30;
 let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let repaintTimer: ReturnType<typeof setInterval> | null = null;
 let lastSnapshots: UsageSnapshot[] = [];
-let refreshing = false;
+// 지금 조회 중인 세대. 옛 세대 조회가 남아 있어도 새 세대의 첫 조회는 막지 않는다
+let refreshingGen = -1;
 // 폴링 세대. stopPolling마다 올려서, 그 전에 시작된 조회의 결과·재예약을 버린다(무료 전환 뒤 칩 덮어쓰기 방지)
 let generation = 0;
 
@@ -128,14 +129,16 @@ export function applyUsageVisibility(): void {
   }
 }
 
+/** 다음 폴링만 다시 건다. 세대·분 단위 갱신 타이머는 건드리지 않는다(방금 시작한 조회가 버려지지 않게) */
 function schedule(): void {
-  stopPolling();
+  if (pollTimer) clearTimeout(pollTimer);
   pollTimer = setTimeout(() => {
     const gen = generation;
     void refreshUsage(false).finally(() => { if (gen === generation) schedule(); });
   }, currentIntervalMs());
 }
 
+/** 권한·표시 설정이 바뀔 때만 부른다 — 세대를 올려 그 전 조회 결과와 재예약을 무효화한다 */
 function stopPolling(): void {
   generation++;
   if (pollTimer) {
@@ -150,10 +153,10 @@ function stopPolling(): void {
 
 async function refreshUsage(force: boolean): Promise<void> {
   const providers = visibleProviders();
-  if (providers.length === 0 || refreshing) return;
+  if (providers.length === 0 || refreshingGen === generation) return;
 
-  refreshing = true;
   const gen = generation;
+  refreshingGen = gen;
   const btn = document.getElementById('btn-usage-refresh');
   btn?.classList.add('spinning');
   try {
@@ -169,8 +172,10 @@ async function refreshUsage(force: boolean): Promise<void> {
     if (gen !== generation || !isPro()) return;
     renderText(t('usage.query_failed'));
   } finally {
-    refreshing = false;
-    btn?.classList.remove('spinning');
+    if (refreshingGen === gen) {
+      refreshingGen = -1;
+      btn?.classList.remove('spinning');
+    }
   }
 }
 

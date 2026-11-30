@@ -33,8 +33,13 @@ export type ProFeature =
 /** 개수 한도가 아닌, 켜고 끄는 Pro 기능 */
 const TOGGLE_FEATURES: readonly ProFeature[] = ['browser', 'themes', 'backgroundImage', 'usage'];
 
-export function canCreateWorkspace(currentCount: number, isPro: boolean): boolean {
-  return isPro || currentCount < FREE_LIMITS.workspaces;
+/**
+ * windowCount: 지금 열린 창 수. Pro에서 무료로 내려갔을 때 이미 열린 여러 창은 닫지 않지만,
+ * 창마다 3개씩 더 만들 수 있으면 한도가 의미 없으므로 창이 무료 한도를 넘는 동안은 새로 만들지 못하게 한다.
+ */
+export function canCreateWorkspace(currentCount: number, isPro: boolean, windowCount = 1): boolean {
+  if (isPro) return true;
+  return windowCount <= FREE_LIMITS.windows && currentCount < FREE_LIMITS.workspaces;
 }
 
 export function canAddPanel(currentPanelCount: number, isPro: boolean): boolean {

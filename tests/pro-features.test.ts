@@ -93,3 +93,23 @@ describe('canOpenWindow (codex-review-1 #9: 창마다 한도가 따로 적용되
     expect(canOpenWindow(3, true)).toBe(true);
   });
 });
+
+describe('창 여러 개에서 무료로 내려간 경우 (codex-review-2 #3)', () => {
+  it('무료인데 창이 2개 이상 열려 있으면 어느 창에서도 새 워크스페이스를 만들 수 없다', () => {
+    expect(canCreateWorkspace(0, false, 2)).toBe(false);
+    expect(canCreateWorkspace(1, false, 3)).toBe(false);
+  });
+
+  it('창 1개면 기존 규칙(3개까지)', () => {
+    expect(canCreateWorkspace(2, false, 1)).toBe(true);
+    expect(canCreateWorkspace(3, false, 1)).toBe(false);
+  });
+
+  it('창 수를 모르면(기본값) 1개로 본다', () => {
+    expect(canCreateWorkspace(2, false)).toBe(true);
+  });
+
+  it('Pro는 창 수와 무관', () => {
+    expect(canCreateWorkspace(9, true, 4)).toBe(true);
+  });
+});

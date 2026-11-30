@@ -2,7 +2,7 @@
   {
     "name": "개발 실행이 임시 userData를 쓴다",
     "ok": true,
-    "detail": "%TEMP%\\nexterm-ui-free-3je37H"
+    "detail": "%TEMP%\\nexterm-ui-free-MLYTAn"
   },
   {
     "name": "무료: 사이드바 Pro 버튼 표시",
@@ -96,6 +96,11 @@
   },
   {
     "name": "Pro: 잠긴 사용량 칩 없음",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Pro: 사용량 상태바 첫 조회가 표시됨",
     "ok": true,
     "detail": ""
   },

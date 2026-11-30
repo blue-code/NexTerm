@@ -36,6 +36,8 @@ export function parseStatusOutput(stdout: string): StoreStatus {
     price: typeof obj.price === 'string' && obj.price ? obj.price : null,
     // 진단용: 도우미 프로세스가 패키지 ID를 물려받았는지. 판단에는 쓰지 않고 로그로만 남긴다.
     packageIdentity: typeof obj.packageIdentity === 'boolean' ? obj.packageIdentity : null,
+    // 가격(카탈로그) 조회 지연·오류. 소유 판단과 무관 — 로그에서 '미발견'과 '지연·오류'를 구분하려고 남긴다.
+    catalogError: typeof obj.catalogError === 'string' && obj.catalogError ? obj.catalogError : null,
   };
 }
 

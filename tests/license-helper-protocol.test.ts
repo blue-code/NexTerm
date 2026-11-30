@@ -7,7 +7,7 @@ import { parseStatusOutput, parsePurchaseOutput } from '../src/main/services/lic
 describe('parseStatusOutput', () => {
   it('정상 응답', () => {
     expect(parseStatusOutput('{"ok":true,"owned":true,"addonFound":true,"price":"₩1,400"}\r\n')).toEqual({
-      owned: true, addonFound: true, price: '₩1,400', packageIdentity: null,
+      owned: true, addonFound: true, price: '₩1,400', packageIdentity: null, catalogError: null,
     });
   });
 
@@ -18,7 +18,7 @@ describe('parseStatusOutput', () => {
 
   it('가격 null 허용', () => {
     expect(parseStatusOutput('{"ok":true,"owned":false,"addonFound":false,"price":null}')).toEqual({
-      owned: false, addonFound: false, price: null, packageIdentity: null,
+      owned: false, addonFound: false, price: null, packageIdentity: null, catalogError: null,
     });
   });
 
@@ -61,5 +61,17 @@ describe('패키지 ID 방어 (#4)', () => {
 
   it('도우미의 no-package 오류도 던진다', () => {
     expect(() => parseStatusOutput('{"ok":false,"error":"no package identity"}')).toThrow(/no package identity/);
+  });
+});
+
+describe('catalogError 보존 (codex-review-2 #4)', () => {
+  it('가격 조회 지연·오류를 로그용으로 남긴다 — 소유 응답은 그대로 쓴다', () => {
+    const s = parseStatusOutput('{"ok":true,"owned":true,"addonFound":false,"price":null,"catalogError":"catalog timeout","packageIdentity":true}');
+    expect(s.owned).toBe(true);
+    expect(s.catalogError).toBe('catalog timeout');
+  });
+
+  it('없으면 null', () => {
+    expect(parseStatusOutput('{"ok":true,"owned":false,"addonFound":true,"price":"$0.99"}').catalogError).toBeNull();
   });
 });

@@ -265,3 +265,58 @@ describe('직전 조회 결과 (#12)', () => {
     expect(svc.get().lastCheck).toBeNull();
   });
 });
+
+// ── Codex 재점검 반영 (codex-review-2.md #2) ──
+
+describe('유예·래치가 영구 Pro 캐시로 남지 않는다 (재점검 #2)', () => {
+  const HOUR = 3_600_000;
+
+  it('시작 시 만료된 구매 유예만으로 저장된 Pro는 인정하지 않는다 (오프라인이어도)', async () => {
+    const cache = memoryCache({ isPro: true, checkedAt: NOW - 30 * HOUR, price: null, purchasedAt: NOW - 30 * HOUR });
+    const svc = new LicenseService({ gateway: gateway(new Error('offline')), cache, now: () => NOW });
+    expect(svc.get().isPro).toBe(false);
+    expect((await svc.refresh()).isPro).toBe(false);
+  });
+
+  it('시작 시 미래 시각 유예도 인정하지 않는다', () => {
+    const cache = memoryCache({ isPro: true, checkedAt: NOW, price: null, purchasedAt: NOW + HOUR });
+    const svc = new LicenseService({ gateway: gateway(new Error('offline')), cache, now: () => NOW });
+    expect(svc.get().isPro).toBe(false);
+  });
+
+  it('유예 중 실행이 이어지다 만료되면, 조회가 실패해도 다음 refresh에서 무료로 내려간다', async () => {
+    let now = NOW;
+    const cache = memoryCache();
+    const g = gateway(new Error('offline'), 'purchased');
+    const svc = new LicenseService({ gateway: g, cache, now: () => now });
+    // 다른 세션에서 산 것처럼: 캐시에 유예 기록을 직접 둔다
+    cache.value = { isPro: true, checkedAt: NOW, price: null, purchasedAt: NOW };
+    const svc2 = new LicenseService({ gateway: g, cache, now: () => now });
+    expect(svc2.get().isPro).toBe(true);
+    now = NOW + 25 * HOUR;
+    expect((await svc2.refresh()).isPro).toBe(false);
+    expect(cache.value?.isPro).toBe(false);
+    void svc;
+  });
+
+  it('세션 래치는 화면에만 적용 — 소유 확인 뒤 미소유 응답이 오면 캐시에는 무료로 기록', async () => {
+    let status: StoreStatus = OWNED;
+    const g: StoreGateway = { async status() { return status; }, async purchase() { return 'purchased'; } };
+    const cache = memoryCache();
+    const svc = new LicenseService({ gateway: g, cache, now: () => NOW });
+    await svc.purchase(null);
+    await svc.refresh();               // 소유 확인 → purchasedAt 지워짐
+    status = NOT_OWNED;
+    const snap = await svc.refresh();  // 늦은 미소유(또는 환불)
+    expect(snap.isPro).toBe(true);     // 이 세션은 래치로 유지
+    expect(cache.value?.isPro).toBe(false); // 하지만 다음 오프라인 시작에서 Pro로 살아나지 않게
+  });
+
+  it('구매 직후(소유 확인 전) 캐시는 유예 표시와 함께 Pro', async () => {
+    const cache = memoryCache();
+    const svc = new LicenseService({ gateway: gateway(NOT_OWNED, 'purchased'), cache, now: () => NOW });
+    await svc.purchase(null);
+    await svc.refresh(); // 스토어 아직 미반영
+    expect(cache.value).toMatchObject({ isPro: true, purchasedAt: NOW });
+  });
+});

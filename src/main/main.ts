@@ -164,6 +164,10 @@ licenseService.onChange((snapshot) => windowManager.broadcast('license:changed',
 // 무료면 배치 파일의 start로 뜬 새 콘솔을 가로채지 않는다(패널 한도 때문에 받아 줄 수 없을 수 있음).
 terminalService.setChildInterceptPolicy(() => licenseService.get().isPro);
 
+function broadcastWindowCount(): void {
+  windowManager.broadcast('app:window-count', BrowserWindow.getAllWindows().length);
+}
+
 /** 결제 창 부모로 쓸 HWND (10진 문자열). 64비트 핸들 버퍼를 읽는다. */
 function nativeHandleString(win: BrowserWindow | null): string | null {
   if (!win || process.platform !== 'win32') return null;
@@ -200,6 +204,10 @@ function createWindow(): BrowserWindow {
     backgroundColor: '#1a1b26',
     iconPath: path.join(appRoot, 'assets/icon.png'),
   });
+
+  // 무료 한도는 창 전체로 계산한다(렌더러마다 상태가 따로라서). 창이 늘고 줄 때마다 모든 창에 알린다.
+  window.webContents.on('did-finish-load', broadcastWindowCount);
+  window.on('closed', () => setImmediate(broadcastWindowCount));
 
   // 세션 자동 저장 (8초 간격) — 첫 윈도우 생성 시에만 타이머 설정
   if (!sessionSaveInterval) {
@@ -574,7 +582,8 @@ function setupPipeServer(): void {
         // 무료는 창 1개. 창마다 워크스페이스 한도가 따로 걸려 새 창이 우회로가 되기 때문.
         if (!canOpenWindow(BrowserWindow.getAllWindows().length, licenseService.get().isPro)) {
           windowManager.getFocusedWindow()?.webContents.send('license:upgrade-request', { feature: 'windows' });
-          return { success: false, error: 'pro-required' };
+          // 파이프 최상위 error로 내보내 CLI가 실패로 인식하게 한다(result 안의 success:false는 성공 종료로 오인됨)
+          throw new Error('pro-required: 무료 버전은 창 1개까지');
         }
         createWindow();
         return { success: true };
@@ -652,7 +661,11 @@ app.whenReady().then(() => {
   setupIpcHandlers();
   setupPipeServer();
   // 스토어 라이선스 확인은 창 표시를 막지 않게 뒤에서 돈다. 바뀌면 license:changed로 알린다.
-  void licenseService.refresh().then((s) => log.info(`라이선스: source=${s.source} ${s.isPro ? 'Pro' : 'Free'} addon=${s.addonAvailable} price=${s.price ?? '-'}`));
+  const logLicense = (s: { source: string; isPro: boolean; addonAvailable: boolean; price: string | null }): void =>
+    log.info(`라이선스: source=${s.source} ${s.isPro ? 'Pro' : 'Free'} addon=${s.addonAvailable} price=${s.price ?? '-'}`);
+  void licenseService.refresh().then(logLicense);
+  // 오래 켜 두는 터미널 앱이라, 구매 유예 만료·환불 같은 변화를 재시작 없이 반영하도록 6시간마다 다시 묻는다
+  setInterval(() => { void licenseService.refresh().then(logLicense); }, 6 * 60 * 60 * 1000);
 
   // 탐색기 "NexTerm으로 열기"로 폴더 경로를 인자로 첫 실행된 경우
   const initialFolder = extractFolderArg(process.argv);
