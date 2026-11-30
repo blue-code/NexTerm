@@ -28,6 +28,9 @@ type ChildProcessHandler = (commandLine: string, cwd: string) => void;
 export class TerminalService {
   private terminals = new Map<string, TerminalInstance>();
   private onChildTerminalDetected: ChildProcessHandler | null = null;
+  // 가로채도 되는지 묻는 판단. false면 원래 콘솔 창을 그대로 둔다(종료하지 않음).
+  // 무료 패널 한도처럼 패널을 만들 수 없는 상황에서 사용자 프로세스를 죽이지 않기 위함.
+  private canInterceptChild: () => boolean = () => true;
   private binDir: string = '';
 
   // 공유 자식 프로세스 감시: 단일 wmic 호출로 전체 터미널의 자식을 일괄 조회
@@ -161,6 +164,11 @@ export class TerminalService {
    * 자식 프로세스 감시 콜백 등록
    * 배치 파일의 `start cmd /k ...` 등으로 새 콘솔 창이 생성되면 호출된다.
    */
+  /** 자식 콘솔 가로채기 허용 여부 판단 등록 (main이 라이선스로 결정) */
+  setChildInterceptPolicy(policy: () => boolean): void {
+    this.canInterceptChild = policy;
+  }
+
   onChildTerminal(handler: ChildProcessHandler): void {
     this.onChildTerminalDetected = handler;
   }
@@ -233,6 +241,9 @@ export class TerminalService {
               if (name === 'cmd.exe' && !/\/[kK]\s/.test(cmdLine)) continue;
               // powershell -Command 등 새 셸만 가로채기
               if ((name === 'powershell.exe' || name === 'pwsh.exe') && !/-Command\s/.test(cmdLine)) continue;
+
+              // 가로챌 수 없으면(무료) 원래 콘솔을 살려 둔다 — 종료부터 하면 사용자가 띄운 프로세스가 사라진다
+              if (!this.canInterceptChild()) continue;
 
               // 새 콘솔 프로세스 감지 → 종료 후 새 패널로 전환
               try {

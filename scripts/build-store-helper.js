@@ -78,6 +78,8 @@ const refs = [
   firstExisting([facades && path.join(facades, 'System.Runtime.dll'), path.join(fw64, 'System.Runtime.dll')]),
   firstExisting([facades && path.join(facades, 'System.Threading.Tasks.dll'), path.join(fw64, 'System.Threading.Tasks.dll')]),
   path.join(fw64, 'System.Core.dll'),
+  // 결제 호출을 UI 스레드에 묶는 WinForms 메시지 루프용
+  path.join(fw64, 'System.Windows.Forms.dll'),
 ].filter(Boolean);
 
 fs.mkdirSync(outDir, { recursive: true });

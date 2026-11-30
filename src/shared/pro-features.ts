@@ -13,6 +13,8 @@ export const FREE_LIMITS = {
   workspaces: 3,
   /** 워크스페이스 하나에 열 수 있는 패널(터미널·브라우저·마크다운 합계) */
   panelsPerWorkspace: 4,
+  /** 동시에 여는 창. 창마다 워크스페이스 한도가 따로 걸리므로 무료는 1개로 묶는다 (nt new-window) */
+  windows: 1,
 } as const;
 
 /** 무료로 고를 수 있는 테마. 나머지 기본·확장 테마는 Pro. */
@@ -25,7 +27,8 @@ export type ProFeature =
   | 'browser'
   | 'themes'
   | 'backgroundImage'
-  | 'usage';
+  | 'usage'
+  | 'windows';
 
 /** 개수 한도가 아닌, 켜고 끄는 Pro 기능 */
 const TOGGLE_FEATURES: readonly ProFeature[] = ['browser', 'themes', 'backgroundImage', 'usage'];
@@ -53,4 +56,8 @@ export function effectiveTheme(theme: string, isPro: boolean): string {
 export function canUseFeature(feature: ProFeature, isPro: boolean): boolean {
   if (isPro) return true;
   return !TOGGLE_FEATURES.includes(feature);
+}
+
+export function canOpenWindow(currentWindowCount: number, isPro: boolean): boolean {
+  return isPro || currentWindowCount < FREE_LIMITS.windows;
 }

@@ -15,7 +15,7 @@ const KEYS = [
   'pro.restore', 'pro.later', 'pro.status.purchasing', 'pro.status.purchased', 'pro.status.cancelled',
   'pro.status.failed', 'pro.status.unavailable', 'pro.status.restoring', 'pro.status.restored',
   'pro.status.not_found', 'pro.status.dev', 'pro.sidebar_btn', 'pro.sidebar_btn_title', 'pro.usage_locked',
-  'pro.theme_suffix', 'cmd.pro_upgrade',
+  'pro.theme_suffix', 'cmd.pro_upgrade', 'pro.reason.windows', 'pro.browser_locked', 'pro.browser_locked_btn',
 ];
 
 describe.each(['ko', 'en', 'ja', 'zh'])('Pro 문구 (%s)', (locale) => {

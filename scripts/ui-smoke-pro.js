@@ -26,8 +26,9 @@ function check(name, ok, detail = '') {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? ' — ' + detail : ''}`);
 }
 
-async function launch(license) {
-  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), `nexterm-ui-${license}-`));
+async function launch(license, reuseUserDataDir) {
+  // reuseUserDataDir: 앞 실행의 세션을 그대로 이어받아 복원 동작을 볼 때만 넘긴다
+  const userDataDir = reuseUserDataDir || fs.mkdtempSync(path.join(os.tmpdir(), `nexterm-ui-${license}-`));
   const app = await electron.launch({
     executablePath: require(path.join(appDir, 'node_modules', 'electron')),
     args: [appDir, `--license=${license}`, `--user-data-dir=${userDataDir}`],
@@ -142,7 +143,23 @@ async function splitOnce(win) {
   check('Pro: 브라우저 패널 열림', !(await dialogVisible(pro.win)) &&
     (await pro.win.evaluate(() => document.querySelectorAll('webview').length)) >= 1);
   await shot(pro.win, '07-pro.png');
+  // 세션은 구조가 바뀌면 바로 저장된다. 저장이 끝날 시간을 주고 닫는다.
+  await pro.win.waitForTimeout(1500);
   await pro.app.close();
+
+  // ── Pro에서 저장한 브라우저 패널을 무료로 다시 열기 (codex-review-1 #2) ──
+  const back = await launch('free', pro.userDataDir);
+  const lockedCount = await back.win.locator('.browser-locked').count();
+  const webviewCount = await back.win.evaluate(() => document.querySelectorAll('webview').length);
+  check('무료로 복원: 브라우저 패널은 잠긴 안내로 표시', lockedCount >= 1, 'locked=' + lockedCount);
+  check('무료로 복원: webview를 만들지 않음', webviewCount === 0, 'webview=' + webviewCount);
+  await shot(back.win, '08-restored-browser-locked.png');
+  if (lockedCount >= 1) {
+    await back.win.click('.browser-locked .pro-chip');
+    await back.win.waitForTimeout(300);
+    check('잠긴 브라우저의 버튼 → 안내 창', await dialogVisible(back.win), await dialogReason(back.win));
+  }
+  await back.app.close();
 
   const failed = results.filter((r) => !r.ok);
   fs.writeFileSync(path.join(outDir, 'results.json'), JSON.stringify(results, null, 2));

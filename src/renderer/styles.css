@@ -2103,3 +2103,17 @@ body.presentation-mode #workspace-content {
   color: var(--accent);
   border-color: var(--accent-dim);
 }
+
+/* 무료에서 복원된 브라우저 패널 자리 (render.ts renderLockedBrowser) */
+.browser-locked {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 24px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-secondary);
+}

@@ -2,7 +2,7 @@
   {
     "name": "개발 실행이 임시 userData를 쓴다",
     "ok": true,
-    "detail": "%TEMP%\\nexterm-ui-free-sTEaxA"
+    "detail": "%TEMP%\\nexterm-ui-free-3je37H"
   },
   {
     "name": "무료: 사이드바 Pro 버튼 표시",
@@ -108,5 +108,20 @@
     "name": "Pro: 브라우저 패널 열림",
     "ok": true,
     "detail": ""
+  },
+  {
+    "name": "무료로 복원: 브라우저 패널은 잠긴 안내로 표시",
+    "ok": true,
+    "detail": "locked=1"
+  },
+  {
+    "name": "무료로 복원: webview를 만들지 않음",
+    "ok": true,
+    "detail": "webview=0"
+  },
+  {
+    "name": "잠긴 브라우저의 버튼 → 안내 창",
+    "ok": true,
+    "detail": "내장 브라우저 패널은 Pro 기능입니다."
   }
 ]

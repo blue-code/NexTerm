@@ -62,6 +62,8 @@ let pollTimer: ReturnType<typeof setTimeout> | null = null;
 let repaintTimer: ReturnType<typeof setInterval> | null = null;
 let lastSnapshots: UsageSnapshot[] = [];
 let refreshing = false;
+// 폴링 세대. stopPolling마다 올려서, 그 전에 시작된 조회의 결과·재예약을 버린다(무료 전환 뒤 칩 덮어쓰기 방지)
+let generation = 0;
 
 function visibleProviders(): UsageProviderId[] {
   // 사용량 상태바는 Pro. 무료면 조회 자체를 하지 않는다(네트워크·토큰 접근도 없음).
@@ -129,11 +131,13 @@ export function applyUsageVisibility(): void {
 function schedule(): void {
   stopPolling();
   pollTimer = setTimeout(() => {
-    void refreshUsage(false).finally(() => schedule());
+    const gen = generation;
+    void refreshUsage(false).finally(() => { if (gen === generation) schedule(); });
   }, currentIntervalMs());
 }
 
 function stopPolling(): void {
+  generation++;
   if (pollTimer) {
     clearTimeout(pollTimer);
     pollTimer = null;
@@ -149,6 +153,7 @@ async function refreshUsage(force: boolean): Promise<void> {
   if (providers.length === 0 || refreshing) return;
 
   refreshing = true;
+  const gen = generation;
   const btn = document.getElementById('btn-usage-refresh');
   btn?.classList.add('spinning');
   try {
@@ -157,9 +162,11 @@ async function refreshUsage(force: boolean): Promise<void> {
         electronAPI.invoke('usage:get', { provider, force }) as Promise<UsageSnapshot>,
       ),
     );
+    if (gen !== generation || !isPro()) return;
     lastSnapshots = snapshots;
     renderSnapshots(snapshots);
   } catch {
+    if (gen !== generation || !isPro()) return;
     renderText(t('usage.query_failed'));
   } finally {
     refreshing = false;

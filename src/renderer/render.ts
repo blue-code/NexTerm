@@ -27,6 +27,8 @@ import { openPanelLauncher } from './panel-launcher';
 import { t } from '../shared/i18n';
 import type { PanelState } from '../shared/types';
 import type { RuntimeWorkspace } from './state';
+import { isPro, openUpgrade } from './pro';
+import { canUseFeature } from '../shared/pro-features';
 
 // ── 사이드바 ──
 
@@ -321,7 +323,10 @@ function renderPanel(panel: PanelState): HTMLElement {
     mount.style.width = '100%';
     pane.appendChild(mount);
   } else if (panel.type === 'browser') {
-    renderBrowserContent(pane, panel);
+    // 무료에서 복원된 브라우저 패널은 지우지 않고(주소 보존) 잠긴 안내만 그린다. webview를 만들지 않으므로
+    // nt browser-* 원격 제어도 대상 webview가 없어 동작하지 않는다. 라이선스가 바뀌면 콘텐츠를 다시 그린다.
+    if (canUseFeature('browser', isPro())) renderBrowserContent(pane, panel);
+    else renderLockedBrowser(pane);
   } else if (panel.type === 'markdown' && panel.filePath) {
     createMarkdownViewer(pane, panel.id, panel.filePath);
   }
@@ -345,6 +350,19 @@ export type BrowserWebviewEl = HTMLElement & {
 export function getBrowserWebviewElement(panelId: string): BrowserWebviewEl | null {
   const pane = document.querySelector(`[data-panel-id="${CSS.escape(panelId)}"]`);
   return (pane?.querySelector('.browser-webview') as BrowserWebviewEl | null) ?? null;
+}
+
+function renderLockedBrowser(pane: HTMLElement): void {
+  const box = document.createElement('div');
+  box.className = 'browser-locked';
+  const msg = document.createElement('p');
+  msg.textContent = t('pro.browser_locked');
+  const btn = document.createElement('button');
+  btn.className = 'pro-chip';
+  btn.textContent = t('pro.browser_locked_btn');
+  btn.addEventListener('click', () => openUpgrade('browser'));
+  box.append(msg, btn);
+  pane.appendChild(box);
 }
 
 function renderBrowserContent(pane: HTMLElement, panel: PanelState): void {

@@ -166,11 +166,12 @@ export function closePanel(panelId: string): void {
 
 // ── 브라우저 패널 ──
 
-export function openBrowserPanel(url?: string): void {
+/** 열었으면 true. 잠금·작업 공간 없음으로 못 열면 false */
+export function openBrowserPanel(url?: string): boolean {
   const ws = getActiveWorkspace();
-  if (!ws) return;
+  if (!ws) return false;
   // 내장 브라우저는 Pro. 기능 잠금을 먼저 봐야 안내 문구가 "패널 수"가 아니라 "브라우저"로 나온다.
-  if (!guardFeature('browser') || !guardNewPanel(ws.panels.length)) return;
+  if (!guardFeature('browser') || !guardNewPanel(ws.panels.length)) return false;
 
   const panelId = generateId();
   const panel: PanelState = {
@@ -190,6 +191,7 @@ export function openBrowserPanel(url?: string): void {
   ws.activePanelId = panelId;
   triggerContentRender();
   requestSessionSave();
+  return true;
 }
 
 /** 포커스된 패널 줌/최대화 토글 */
@@ -232,9 +234,10 @@ export function openMarkdownPanel(filePath: string): void {
 
 /** 닫은 브라우저 탭 복원 (Ctrl+Shift+T) */
 export function restoreClosedBrowserTab(): void {
-  const tab = state.closedBrowserTabs.pop();
+  // 먼저 꺼내지 않는다: 무료 잠금으로 못 열면 기록을 남겨 둬야 구매 후 다시 복원할 수 있다
+  const tab = state.closedBrowserTabs[state.closedBrowserTabs.length - 1];
   if (!tab) return;
-  openBrowserPanel(tab.url);
+  if (openBrowserPanel(tab.url)) state.closedBrowserTabs.pop();
 }
 
 // ── 네비게이션 ──

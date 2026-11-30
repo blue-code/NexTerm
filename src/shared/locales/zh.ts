@@ -221,4 +221,7 @@ registerLocale('zh', {
   'pro.usage_locked': 'AI 用量 · Pro',
   'pro.theme_suffix': ' (Pro)',
   'cmd.pro_upgrade': '升级到 NexTerm Pro / 恢复购买',
+  'pro.reason.windows': '免费版最多可打开 1 个窗口。',
+  'pro.browser_locked': '内置浏览器面板是 Pro 功能。已保存的地址会保留。',
+  'pro.browser_locked_btn': '使用 Pro 打开浏览器',
 });

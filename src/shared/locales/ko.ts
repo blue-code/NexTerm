@@ -243,4 +243,7 @@ registerLocale('ko', {
   'pro.usage_locked': 'AI 사용량 · Pro',
   'pro.theme_suffix': ' (Pro)',
   'cmd.pro_upgrade': 'NexTerm Pro 업그레이드 / 구매 복원',
+  'pro.reason.windows': '무료 버전은 창을 1개까지 열 수 있습니다.',
+  'pro.browser_locked': '내장 브라우저 패널은 Pro 기능입니다. 저장된 주소는 그대로 남아 있습니다.',
+  'pro.browser_locked_btn': 'Pro로 브라우저 열기',
 });

@@ -185,3 +185,83 @@ describe('스토어 패키지가 아닌 실행 (개발 빌드, GitHub 설치본)
     expect((await svc.purchase(null)).result).toBe('unavailable');
   });
 });
+
+// ── Codex 리뷰 1차 반영 (codex-review-1.md #3, #6, #12, #14) ──
+
+describe('구매 직후 재시작 유예 (#3)', () => {
+  const HOUR = 3_600_000;
+
+  it('구매 확인은 캐시에 purchasedAt으로 남는다', async () => {
+    const cache = memoryCache();
+    const svc = new LicenseService({ gateway: gateway(NOT_OWNED, 'purchased'), cache, now: () => NOW });
+    await svc.purchase(null);
+    expect(cache.value).toMatchObject({ isPro: true, purchasedAt: NOW });
+  });
+
+  it('재시작 후 스토어가 아직 미소유라고 해도 24시간 안이면 Pro 유지', async () => {
+    const cache = memoryCache({ isPro: true, checkedAt: NOW - HOUR, price: '$0.99', purchasedAt: NOW - HOUR });
+    const svc = new LicenseService({ gateway: gateway(NOT_OWNED), cache, now: () => NOW });
+    expect((await svc.refresh()).isPro).toBe(true);
+    expect(cache.value?.purchasedAt).toBe(NOW - HOUR);
+  });
+
+  it('24시간이 지나면 스토어 응답(미소유)을 따른다', async () => {
+    const cache = memoryCache({ isPro: true, checkedAt: NOW - 25 * HOUR, price: '$0.99', purchasedAt: NOW - 25 * HOUR });
+    const svc = new LicenseService({ gateway: gateway(NOT_OWNED), cache, now: () => NOW });
+    expect((await svc.refresh()).isPro).toBe(false);
+    expect(cache.value?.purchasedAt).toBeUndefined();
+  });
+
+  it('스토어가 소유를 확인하면 유예 표시는 지운다', async () => {
+    const cache = memoryCache({ isPro: true, checkedAt: NOW - HOUR, price: '$0.99', purchasedAt: NOW - HOUR });
+    const svc = new LicenseService({ gateway: gateway(OWNED), cache, now: () => NOW });
+    await svc.refresh();
+    expect(cache.value?.purchasedAt).toBeUndefined();
+    expect(cache.value?.isPro).toBe(true);
+  });
+
+  it('미래 시각의 purchasedAt(시계 조작·변조)은 유예로 인정하지 않는다', async () => {
+    const cache = memoryCache({ isPro: true, checkedAt: NOW, price: null, purchasedAt: NOW + 10 * HOUR });
+    const svc = new LicenseService({ gateway: gateway(NOT_OWNED), cache, now: () => NOW });
+    expect((await svc.refresh()).isPro).toBe(false);
+  });
+});
+
+describe('구매 직렬화와 리비전 (#6)', () => {
+  it('동시에 두 번 구매를 눌러도 결제 도우미는 한 번만 실행된다', async () => {
+    const g = gateway(NOT_OWNED, 'purchased');
+    const svc = new LicenseService({ gateway: g, cache: memoryCache(), now: () => NOW });
+    const [a, b] = await Promise.all([svc.purchase('1'), svc.purchase('2')]);
+    expect(g.purchaseCalls).toHaveLength(1);
+    expect(a.result).toBe('purchased');
+    expect(b.result).toBe('purchased');
+  });
+
+  it('스냅샷이 바뀔 때마다 revision이 커진다', async () => {
+    const svc = new LicenseService({ gateway: gateway(OWNED), cache: memoryCache(), now: () => NOW });
+    const r0 = svc.get().revision;
+    const r1 = (await svc.refresh()).revision;
+    const r2 = (await svc.refresh()).revision;
+    expect(r1).toBeGreaterThan(r0);
+    expect(r2).toBeGreaterThan(r1);
+  });
+});
+
+describe('직전 조회 결과 (#12)', () => {
+  it('스토어 응답을 받은 뒤 조회가 실패하면 lastCheck=failed (복원 화면이 "구매 없음"으로 오인하지 않게)', async () => {
+    let fail = false;
+    const g: StoreGateway = {
+      async status() { if (fail) throw new Error('offline'); return NOT_OWNED; },
+      async purchase() { return 'cancelled'; },
+    };
+    const svc = new LicenseService({ gateway: g, cache: memoryCache(), now: () => NOW });
+    expect((await svc.refresh()).lastCheck).toBe('ok');
+    fail = true;
+    expect((await svc.refresh()).lastCheck).toBe('failed');
+  });
+
+  it('조회 전에는 null', () => {
+    const svc = new LicenseService({ gateway: gateway(NOT_OWNED), cache: memoryCache(), now: () => NOW });
+    expect(svc.get().lastCheck).toBeNull();
+  });
+});

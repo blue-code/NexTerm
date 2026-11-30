@@ -70,6 +70,8 @@ function reapplyLicense(): void {
   applyBackgroundImage(isPro() ? state.settings?.backgroundImage || '' : '');
   applyUsageVisibility();
   renderProButton();
+  // 브라우저 패널은 무료=잠긴 안내, Pro=webview로 그리는 방식이 달라 다시 그려야 한다(터미널은 풀링이라 영향 없음)
+  if (state.workspaces.some((ws) => ws.panels.some((p) => p.type === 'browser'))) renderWorkspaceContent();
 }
 
 // ── 렌더링 콜백 연결 ──

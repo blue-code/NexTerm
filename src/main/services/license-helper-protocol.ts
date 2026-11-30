@@ -26,6 +26,10 @@ export function parseStatusOutput(stdout: string): StoreStatus {
   if (typeof obj.owned !== 'boolean' || typeof obj.addonFound !== 'boolean') {
     throw new Error('스토어 도우미 응답에 owned/addonFound가 없음');
   }
+  // 패키지 밖 StoreContext는 예외 없이 "미소유"를 준다. 이걸 믿으면 구매자의 캐시까지 무료로 덮이므로 거부한다.
+  if (obj.packageIdentity === false) {
+    throw new Error('스토어 도우미에 패키지 ID가 없음 — 응답을 쓰지 않음');
+  }
   return {
     owned: obj.owned,
     addonFound: obj.addonFound,

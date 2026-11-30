@@ -221,4 +221,7 @@ registerLocale('ja', {
   'pro.usage_locked': 'AI 使用量 · Pro',
   'pro.theme_suffix': ' (Pro)',
   'cmd.pro_upgrade': 'NexTerm Pro にアップグレード / 購入を復元',
+  'pro.reason.windows': '無料版ではウィンドウを1つまで開けます。',
+  'pro.browser_locked': '内蔵ブラウザパネルは Pro 機能です。保存されたアドレスはそのまま残っています。',
+  'pro.browser_locked_btn': 'Pro でブラウザを開く',
 });

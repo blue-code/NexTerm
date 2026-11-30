@@ -40,6 +40,12 @@ export interface CachedLicense {
   isPro: boolean;
   checkedAt: number;
   price: string | null;
+  /**
+   * 이 PC에서 구매를 확인한 시각. 있으면 구매 직후 유예 중이다 — 스토어 라이선스가 늦게 갱신돼
+   * 재시작 직후 "미소유"가 와도 PURCHASE_GRACE_MS 동안은 Pro를 유지한다. 스토어가 소유를 확인하거나
+   * 유예가 끝나면 지운다.
+   */
+  purchasedAt?: number;
 }
 
 export interface LicenseCacheStore {
@@ -54,6 +60,9 @@ export interface LicenseServiceOptions {
   developerOverride?: 'free' | 'pro' | null;
 }
 
+/** 구매 직후 스토어 반영 지연을 덮는 유예. 길면 환불·변조에 관대해지므로 하루로 제한한다. */
+export const PURCHASE_GRACE_MS = 24 * 60 * 60 * 1000;
+
 export class LicenseService {
   private readonly gateway: StoreGateway | null;
   private readonly cache: LicenseCacheStore;
@@ -61,7 +70,11 @@ export class LicenseService {
   private snapshot: LicenseSnapshot;
   /** 이 세션에서 구매/소유를 확인했으면 true — 스토어가 늦게 갱신돼도 다시 잠그지 않는다 */
   private latched = false;
+  /** 구매 직후 유예 시작 시각 (캐시에서 읽거나 구매 성공 시 기록) */
+  private purchasedAt: number | null = null;
   private inflight: Promise<LicenseSnapshot> | null = null;
+  // 창 두 개에서 동시에 구매를 눌러도 결제 창은 하나만 뜨게 main에서 합친다
+  private inflightPurchase: Promise<{ result: PurchaseOutcome; snapshot: LicenseSnapshot }> | null = null;
   private listeners: Array<(s: LicenseSnapshot) => void> = [];
 
   constructor(opts: LicenseServiceOptions) {
@@ -69,21 +82,18 @@ export class LicenseService {
     this.cache = opts.cache;
     this.now = opts.now ?? Date.now;
 
+    const base = { addonAvailable: false, revision: 0, lastCheck: null } as const;
+
     if (!this.gateway) {
-      this.snapshot = {
-        isPro: opts.developerOverride !== 'free',
-        source: 'developer',
-        price: null,
-        addonAvailable: false,
-        checkedAt: null,
-      };
+      this.snapshot = { ...base, isPro: opts.developerOverride !== 'free', source: 'developer', price: null, checkedAt: null };
       return;
     }
 
     const cached = this.safeReadCache();
+    this.purchasedAt = cached?.purchasedAt ?? null;
     this.snapshot = cached
-      ? { isPro: cached.isPro, source: 'cache', price: cached.price, addonAvailable: false, checkedAt: cached.checkedAt }
-      : { isPro: false, source: 'none', price: null, addonAvailable: false, checkedAt: null };
+      ? { ...base, isPro: cached.isPro, source: 'cache', price: cached.price, checkedAt: cached.checkedAt }
+      : { ...base, isPro: false, source: 'none', price: null, checkedAt: null };
   }
 
   get(): LicenseSnapshot {
@@ -102,22 +112,36 @@ export class LicenseService {
     return this.inflight;
   }
 
-  async purchase(hwnd: string | null): Promise<{ result: PurchaseOutcome; snapshot: LicenseSnapshot }> {
-    if (!this.gateway) return { result: 'unavailable', snapshot: this.get() };
+  purchase(hwnd: string | null): Promise<{ result: PurchaseOutcome; snapshot: LicenseSnapshot }> {
+    if (!this.gateway) return Promise.resolve({ result: 'unavailable', snapshot: this.get() });
+    if (!this.inflightPurchase) {
+      this.inflightPurchase = this.doPurchase(this.gateway, hwnd).finally(() => { this.inflightPurchase = null; });
+    }
+    return this.inflightPurchase;
+  }
 
+  private async doPurchase(gateway: StoreGateway, hwnd: string | null): Promise<{ result: PurchaseOutcome; snapshot: LicenseSnapshot }> {
     let result: PurchaseOutcome;
     try {
-      result = await this.gateway.purchase(hwnd);
+      result = await gateway.purchase(hwnd);
     } catch {
       result = 'failed';
     }
 
     if (result === 'purchased' || result === 'alreadyOwned') {
       this.latched = true;
+      this.purchasedAt = this.now();
       this.update({ ...this.snapshot, isPro: true, source: 'store', checkedAt: this.now() });
       this.safeWriteCache();
     }
     return { result, snapshot: this.get() };
+  }
+
+  /** 구매 직후 유예 중인지. 미래 시각(시계 조작·파일 변조)은 인정하지 않는다 */
+  private inPurchaseGrace(): boolean {
+    if (this.purchasedAt === null) return false;
+    const elapsed = this.now() - this.purchasedAt;
+    return elapsed >= 0 && elapsed < PURCHASE_GRACE_MS;
   }
 
   private async doRefresh(gateway: StoreGateway): Promise<LicenseSnapshot> {
@@ -126,18 +150,24 @@ export class LicenseService {
       status = await gateway.status();
     } catch {
       // 오프라인·스토어 오류: 지금 상태(=캐시에서 읽은 값)를 유지한다. 캐시는 건드리지 않는다.
-      if (this.snapshot.source === 'none' || this.snapshot.source === 'store') return this.get();
-      this.update({ ...this.snapshot, source: 'cache' });
+      const source = this.snapshot.source === 'none' || this.snapshot.source === 'store' ? this.snapshot.source : 'cache';
+      this.update({ ...this.snapshot, source, lastCheck: 'failed' });
       return this.get();
     }
 
+    // 스토어가 소유를 확인했거나 유예가 끝났으면 유예 표시를 지운다
+    const grace = !status.owned && this.inPurchaseGrace();
+    if (status.owned || !grace) this.purchasedAt = null;
+
     // 앱 본체 라이선스 필드가 섞여 와도 owned만 본다 (파일 상단 규칙 참고)
     this.update({
-      isPro: status.owned || this.latched,
+      isPro: status.owned || this.latched || grace,
       source: 'store',
       price: status.price ?? this.snapshot.price,
       addonAvailable: status.addonFound,
       checkedAt: this.now(),
+      revision: this.snapshot.revision,
+      lastCheck: 'ok',
     });
     this.safeWriteCache();
     return this.get();
@@ -145,7 +175,7 @@ export class LicenseService {
 
   private update(next: LicenseSnapshot): void {
     const changed = next.isPro !== this.snapshot.isPro;
-    this.snapshot = next;
+    this.snapshot = { ...next, revision: this.snapshot.revision + 1 };
     if (changed) {
       for (const cb of this.listeners) {
         try { cb(this.get()); } catch { /* 리스너 오류가 라이선스 갱신을 막지 않게 */ }
@@ -163,7 +193,12 @@ export class LicenseService {
 
   private safeWriteCache(): void {
     try {
-      this.cache.write({ isPro: this.snapshot.isPro, checkedAt: this.snapshot.checkedAt ?? this.now(), price: this.snapshot.price });
+      this.cache.write({
+        isPro: this.snapshot.isPro,
+        checkedAt: this.snapshot.checkedAt ?? this.now(),
+        price: this.snapshot.price,
+        ...(this.purchasedAt !== null ? { purchasedAt: this.purchasedAt } : {}),
+      });
     } catch {
       // 캐시 기록 실패는 다음 실행이 오프라인일 때만 영향이 있다. 앱 동작은 계속.
     }
@@ -180,12 +215,20 @@ export class FileLicenseCache implements LicenseCacheStore {
     if (!fs.existsSync(this.filePath)) return null;
     const obj = JSON.parse(fs.readFileSync(this.filePath, 'utf-8')) as Partial<CachedLicense>;
     if (typeof obj.isPro !== 'boolean' || typeof obj.checkedAt !== 'number') return null;
-    return { isPro: obj.isPro, checkedAt: obj.checkedAt, price: typeof obj.price === 'string' ? obj.price : null };
+    return {
+      isPro: obj.isPro,
+      checkedAt: obj.checkedAt,
+      price: typeof obj.price === 'string' ? obj.price : null,
+      ...(typeof obj.purchasedAt === 'number' ? { purchasedAt: obj.purchasedAt } : {}),
+    };
   }
 
   write(value: CachedLicense): void {
+    // 쓰는 도중 종료돼도 직전 파일이 남게 임시 파일에 다 쓴 뒤 바꿔 끼운다
     fs.mkdirSync(path.dirname(this.filePath), { recursive: true });
-    fs.writeFileSync(this.filePath, JSON.stringify(value, null, 2), 'utf-8');
+    const tmp = `${this.filePath}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(value, null, 2), 'utf-8');
+    fs.renameSync(tmp, this.filePath);
   }
 }
 

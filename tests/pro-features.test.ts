@@ -11,6 +11,7 @@ import {
   isThemeAvailable,
   effectiveTheme,
   canUseFeature,
+  canOpenWindow,
 } from '../src/shared/pro-features';
 
 describe('무료 한도 값', () => {
@@ -78,5 +79,17 @@ describe('canUseFeature', () => {
   it('개수 한도 기능(workspaces/panels)은 켜고 끄는 대상이 아니다', () => {
     expect(canUseFeature('workspaces', false)).toBe(true);
     expect(canUseFeature('panels', false)).toBe(true);
+  });
+});
+
+describe('canOpenWindow (codex-review-1 #9: 창마다 한도가 따로 적용되는 우회 차단)', () => {
+  it('무료는 창 1개 — 새 창으로 워크스페이스 한도를 다시 얻지 못한다', () => {
+    expect(FREE_LIMITS.windows).toBe(1);
+    expect(canOpenWindow(0, false)).toBe(true);
+    expect(canOpenWindow(1, false)).toBe(false);
+  });
+
+  it('Pro는 제한 없음', () => {
+    expect(canOpenWindow(3, true)).toBe(true);
   });
 });

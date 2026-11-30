@@ -254,4 +254,8 @@ export interface LicenseSnapshot {
   /** 스토어에서 애드온을 살 수 있는 상태인지 (가격을 읽었는지) */
   addonAvailable: boolean;
   checkedAt: number | null;
+  /** 바뀔 때마다 커지는 번호. 렌더러는 이보다 오래된 응답을 버린다(창마다 순서가 섞이는 것 방지) */
+  revision: number;
+  /** 가장 최근 스토어 조회의 성공/실패. 아직 안 했으면 null — 복원 화면이 실패를 "구매 없음"으로 오인하지 않게 */
+  lastCheck: 'ok' | 'failed' | null;
 }

@@ -19,7 +19,10 @@ import type { LicenseSnapshot, PurchaseOutcome } from '../shared/types';
 
 
 // main 응답 전에는 무료로 본다. init에서 license:get(캐시 즉시 응답)을 먼저 기다리므로 실제로는 잠깐도 안 보인다.
-let license: LicenseSnapshot = { isPro: false, source: 'none', price: null, addonAvailable: false, checkedAt: null };
+// revision -1: main이 주는 어떤 스냅샷(0부터)보다 오래된 값으로 둔다.
+let license: LicenseSnapshot = {
+  isPro: false, source: 'none', price: null, addonAvailable: false, checkedAt: null, revision: -1, lastCheck: null,
+};
 const changeListeners: Array<() => void> = [];
 let dialogEl: HTMLElement | null = null;
 let busy = false;
@@ -39,17 +42,26 @@ export function onLicenseChange(cb: () => void): void {
 
 /** 앱 시작 시 1회 — 캐시 스냅샷을 받고, 이후 변경을 구독한다 */
 export async function initLicense(): Promise<void> {
+  // 구독을 먼저 건다 — license:get 응답과 구독 사이에 바뀐 변경을 놓치지 않게. 순서는 revision으로 정리한다.
+  electronAPI.on('license:changed', (payload: unknown) => setLicense(payload as LicenseSnapshot));
+  // 창 개수 한도처럼 main이 판단하는 잠금은 main이 안내 창을 열어 달라고 요청한다
+  electronAPI.on('license:upgrade-request', (payload: unknown) => {
+    openUpgrade(((payload as { feature?: ProFeature } | null)?.feature) ?? null);
+  });
   try {
-    license = (await electronAPI.invoke('license:get')) as LicenseSnapshot;
+    setLicense((await electronAPI.invoke('license:get')) as LicenseSnapshot, true);
   } catch {
     // main 핸들러가 없을 일은 없지만, 실패해도 무료로 계속 동작
   }
-  electronAPI.on('license:changed', (payload: unknown) => setLicense(payload as LicenseSnapshot));
 }
 
-function setLicense(next: LicenseSnapshot): void {
+/** quiet=true: 초기 적용 — 리스너(화면 재적용)는 init 흐름이 직접 처리하므로 부르지 않는다 */
+function setLicense(next: LicenseSnapshot, quiet = false): void {
+  // 늦게 도착한 옛 응답이 새 상태를 덮지 않게
+  if (typeof next?.revision !== 'number' || next.revision < license.revision) return;
   const changed = next.isPro !== license.isPro;
   license = next;
+  if (quiet) return;
   if (changed) {
     changeListeners.forEach((cb) => cb());
     if (next.isPro) closeUpgrade();
@@ -97,6 +109,7 @@ function reasonText(feature: ProFeature | null): string {
     case 'themes': return t('pro.reason.themes');
     case 'backgroundImage': return t('pro.reason.background');
     case 'usage': return t('pro.reason.usage');
+    case 'windows': return t('pro.reason.windows');
     default: return t('pro.reason.general');
   }
 }
@@ -189,7 +202,8 @@ async function onRestore(): Promise<void> {
     const snap = (await electronAPI.invoke('license:refresh')) as LicenseSnapshot;
     setLicense(snap);
     if (snap.isPro) setStatus(t('pro.status.restored'), 'ok');
-    else if (snap.source === 'store') setStatus(t('pro.status.not_found'), 'info');
+    // 방금 조회가 성공했을 때만 "구매 내역 없음". 실패면 예전 store 응답이 남아 있어도 연결 문제로 안내한다
+    else if (snap.lastCheck === 'ok') setStatus(t('pro.status.not_found'), 'info');
     else setStatus(t('pro.status.unavailable'), 'error');
   } catch {
     setStatus(t('pro.status.unavailable'), 'error');

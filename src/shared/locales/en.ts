@@ -221,4 +221,7 @@ registerLocale('en', {
   'pro.usage_locked': 'AI usage · Pro',
   'pro.theme_suffix': ' (Pro)',
   'cmd.pro_upgrade': 'Upgrade to NexTerm Pro / Restore purchase',
+  'pro.reason.windows': 'The free version supports one window.',
+  'pro.browser_locked': 'The built-in browser panel is a Pro feature. The saved address is kept.',
+  'pro.browser_locked_btn': 'Open the browser with Pro',
 });

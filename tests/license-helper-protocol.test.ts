@@ -53,3 +53,13 @@ describe('parsePurchaseOutput', () => {
     expect(parsePurchaseOutput('')).toBe('failed');
   });
 });
+
+describe('패키지 ID 방어 (#4)', () => {
+  it('도우미가 packageIdentity=false를 보내면 미소유로 확정하지 않고 던진다', () => {
+    expect(() => parseStatusOutput('{"ok":true,"owned":false,"addonFound":false,"price":null,"packageIdentity":false}')).toThrow(/패키지/);
+  });
+
+  it('도우미의 no-package 오류도 던진다', () => {
+    expect(() => parseStatusOutput('{"ok":false,"error":"no package identity"}')).toThrow(/no package identity/);
+  });
+});

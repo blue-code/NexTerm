@@ -36,6 +36,7 @@ import { UsageService } from './services/usage-service';
 import { AuthService } from './services/auth-service';
 import { WindowManagerService } from './services/window-manager-service';
 import { LicenseService, FileLicenseCache, StoreHelperGateway } from './services/license-service';
+import { canOpenWindow, canUseFeature } from '../shared/pro-features';
 import { IpcPipeServer } from './ipc/pipe-server';
 import { initFileLogging, createLogger, setLogLevel } from './services/logger';
 import {
@@ -160,6 +161,8 @@ const licenseService = new LicenseService({
   developerOverride: process.windowsStore ? null : developerLicenseOverride(),
 });
 licenseService.onChange((snapshot) => windowManager.broadcast('license:changed', snapshot));
+// 무료면 배치 파일의 start로 뜬 새 콘솔을 가로채지 않는다(패널 한도 때문에 받아 줄 수 없을 수 있음).
+terminalService.setChildInterceptPolicy(() => licenseService.get().isPro);
 
 /** 결제 창 부모로 쓸 HWND (10진 문자열). 64비트 핸들 버퍼를 읽는다. */
 function nativeHandleString(win: BrowserWindow | null): string | null {
@@ -366,6 +369,10 @@ function setupIpcHandlers(): void {
   // AI 도구 사용량 조회 (하단 상태바) — 렌더러가 제공자별로 개별 호출한다
   ipcMain.handle(IPC_CHANNELS.USAGE_GET, (_event, opts?: { provider?: UsageProviderId; force?: boolean }) => {
     const provider = opts?.provider ?? 'none';
+    // 렌더러 잠금과 별개로 main에서도 막는다 — 무료면 토큰 파일·사용량 API에 접근하지 않는다
+    if (!canUseFeature('usage', licenseService.get().isPro)) {
+      return { provider, ok: false, error: 'pro-required', windows: [], updatedAt: Date.now() };
+    }
     return usageService.getUsage(provider, opts?.force === true);
   });
 
@@ -564,6 +571,11 @@ function setupPipeServer(): void {
         windowManager.showAndFocus();
         return { success: true };
       case 'new-window':
+        // 무료는 창 1개. 창마다 워크스페이스 한도가 따로 걸려 새 창이 우회로가 되기 때문.
+        if (!canOpenWindow(BrowserWindow.getAllWindows().length, licenseService.get().isPro)) {
+          windowManager.getFocusedWindow()?.webContents.send('license:upgrade-request', { feature: 'windows' });
+          return { success: false, error: 'pro-required' };
+        }
         createWindow();
         return { success: true };
       case 'tree': {
