@@ -1,6 +1,6 @@
 {
   "name": "nexterm",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "AI 코딩 에이전트를 위한 Windows 터미널 멀티플렉서",
   "main": "dist/main/main.js",
   "scripts": {
@@ -93,7 +93,7 @@
       "publisher": "CN=6A813624-B2E1-4883-B336-B24D70A7BB09",
       "publisherDisplayName": "수카버스",
       "displayName": "NexTerm",
-      "backgroundColor": "#1a1b26",
+      "backgroundColor": "transparent",
       "languages": [
         "ko-KR",
         "en-US",

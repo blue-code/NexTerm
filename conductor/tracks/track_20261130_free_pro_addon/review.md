@@ -149,3 +149,19 @@ impact_matrix:
 - 10·11(Partner Center 화면 캡처)은 계정 정보가 보여 저장소에 넣지 않았다
 - `msix-local-license-log.txt`: 로컬 MSIX 실행 로그
 - `results.json`: UI 스모크 26개 항목 결과
+
+## 7. 추가 수정 — 1.1.1 작업 표시줄 아이콘 (2026-12-02, 브랜치 `fix/taskbar-icon`)
+
+1.1.0 제출(인증 중)과 별개로, 다음 제출용 1.1.1을 만들었다. 1.1.0 제출은 건드리지 않았다.
+
+| 항목 | 1.1.0 | 1.1.1 |
+|---|---|---|
+| `build/appx` | 없음 → electron-builder 기본 **Electron 로고**가 들어감 | NexTerm 마크(`scripts/make-appx-assets.ps1`로 생성, PNG 커밋) |
+| targetsize unplated | 없음 | 16/24/32/48/256 × plated·unplated·lightunplated |
+| `resources.pri` | 없음 | electron-builder가 makepri로 생성(파일명에 `.targetsize-`가 있으면 자동). 덤프로 15개 변형 색인 확인 |
+| BackgroundColor | `#1a1b26` → 짙은 남색 사각 판 | `transparent` |
+
+- 확인: 개발자 모드에서 별도 Identity(`3067F945.NexTermIconCheck110/111`)로 나란히 등록해 어두운 작업 표시줄에서 비교 후 제거.
+  `screenshots/12-taskbar-110-electron-logo-plate.png`(판 + Electron 로고), `screenshots/13-taskbar-111-unplated.png`(판 없음).
+- 미확인: 밝은 작업 표시줄(lightunplated), 스토어 인증 후 실제 스토어판 표시. 스토어 목록의 앱 아이콘(Partner Center 업로드 이미지)은 패키지와 별개다.
+- 오너 할 일: 1.1.0 인증·게시가 끝난 뒤 다음 제출에 `release\NexTerm-1.1.1-Setup.appx`를 올린다.
