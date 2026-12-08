@@ -143,6 +143,29 @@ describe('createFallbackTreeQuery', () => {
     expect(helper).toHaveBeenCalledTimes(2);
   });
 
+  it('위 소스가 계속 실패하면 5분에 한 번만 다시 시도한다 (경계 포함)', async () => {
+    let now = 0;
+    const helper = vi.fn(async () => { throw new Error('blocked'); });
+    const ps = vi.fn(async () => tree);
+    const query = createFallbackTreeQuery(
+      [{ name: 'helper', run: helper }, { name: 'powershell', run: ps }],
+      { now: () => now },
+    );
+    await query();                       // helper 실패 → powershell (기준 시각 0)
+    now = 5 * 60_000 - 1;
+    await query();                       // 경계 직전 — helper 안 부름
+    expect(helper).toHaveBeenCalledTimes(1);
+    now = 5 * 60_000;
+    await query();                       // 경계 — helper 다시 시도, 또 실패 → powershell (기준 시각 갱신)
+    expect(helper).toHaveBeenCalledTimes(2);
+    now = 5 * 60_000 + 60_000;
+    await query();                       // 갱신된 기준으로 아직 5분 전
+    expect(helper).toHaveBeenCalledTimes(2);
+    now = 10 * 60_000;
+    await query();
+    expect(helper).toHaveBeenCalledTimes(3);
+  });
+
   it('빈 결과도 실패로 보고 다음 소스로 넘어간다', async () => {
     const empty = vi.fn(async () => [] as ProcessEntry[]);
     const ps = vi.fn(async () => tree);
@@ -392,6 +415,24 @@ describe('PortScannerService', () => {
       ]);
       t.setPorts([{ port: 5173, pid: 300 }, { port: 24678, pid: 500 }]);
       expect(await t.svc.scanByPids([100])).toEqual({ 100: [5173, 24678] });
+    });
+
+    it('트리 조회가 실패해도 조회 중 상태(시작 목록·중단 관측)를 남기지 않는다', async () => {
+      const t = setup();
+      await t.svc.scanByPids([100]);
+      t.failTree(true);
+      t.advance(60_000);
+      await t.svc.scanByPids([100]);                 // 실패 → 60초 쉼
+      t.failTree(false);
+      t.advance(60_000);
+      t.setTree([...baseTree, { pid: 400, parentPid: 100 }]);
+      t.setPorts([{ port: 5173, pid: 300 }, { port: 3000, pid: 400 }]);
+      expect(await t.svc.scanByPids([100])).toEqual({ 100: [5173, 3000] });
+      // 성공한 조회 시작 목록(300·400)이 그대로 "계속 리스닝 중"이 된다 — 다음 폴링은 다시 읽지 않는다
+      const calls = t.queryProcessTree.mock.calls.length;
+      t.advance(5_000);
+      await t.svc.scanByPids([100]);
+      expect(t.queryProcessTree).toHaveBeenCalledTimes(calls);
     });
 
     it('트리 조회가 실패하면 이전 트리를 쓰고 60초 동안 다시 시도하지 않는다', async () => {
