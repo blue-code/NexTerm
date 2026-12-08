@@ -174,6 +174,13 @@ registerLocale('ja', {
   'usage.reset_suffix': '{time}後にリセット',
   'usage.stale_suffix': '{time}前時点',
   'usage.stale_tooltip': '最後のアクティビティ時点のデータ',
+  // 남은 시간
+  'time.soon': '1分未満',
+  'time.minutes': '{m}分',
+  'time.hours': '{h}時間',
+  'time.hours_minutes': '{h}時間{m}分',
+  'time.days': '{d}日',
+  'time.days_hours': '{d}日{h}時間',
   'usage.window_session': 'セッション（{hours}h）',
   'usage.window_weekly': '週間',
   'usage.window_days': '{days}日',

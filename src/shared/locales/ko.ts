@@ -196,6 +196,13 @@ registerLocale('ko', {
   'usage.reset_suffix': '{time} 후 리셋',
   'usage.stale_suffix': '{time} 전 기준',
   'usage.stale_tooltip': '마지막 활동 시점 기준 데이터',
+  // 남은 시간 (사용량 리셋까지 등) — '곧'은 1분 미만
+  'time.soon': '곧',
+  'time.minutes': '{m}분',
+  'time.hours': '{h}시간',
+  'time.hours_minutes': '{h}시간 {m}분',
+  'time.days': '{d}일',
+  'time.days_hours': '{d}일 {h}시간',
   'usage.window_session': '세션({hours}h)',
   'usage.window_weekly': '주간',
   'usage.window_days': '{days}일',

@@ -3,7 +3,7 @@
  * 모듈 초기화 + 설정 UI 바인딩 + DOMContentLoaded 처리
  */
 import { state, electronAPI, setRenderCallbacks } from './state';
-import { filterAvailableFonts } from './utils';
+import { filterAvailableFonts, normalizeUnfocusedOpacity } from './utils';
 import { applyTheme, applyBackgroundImage, getThemeNames } from './themes';
 import {
   fitAllTerminals,
@@ -115,6 +115,12 @@ async function initSettings(): Promise<void> {
     log.error('설정 로드 실패', err);
     state.settings = {} as AppSettings;
   }
+
+  // 1.1.1까지는 styles.css의 0.6 고정값이라 이 설정이 무시됐다
+  document.documentElement.style.setProperty(
+    '--unfocused-panel-opacity',
+    String(normalizeUnfocusedOpacity(state.settings?.unfocusedPanelOpacity)),
+  );
 
   const fontSelect = document.getElementById('setting-font') as HTMLSelectElement | null;
   const fontPreview = document.getElementById('font-preview') as HTMLElement | null;

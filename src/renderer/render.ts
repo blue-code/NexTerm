@@ -17,6 +17,7 @@ import { createTerminalInstance, fitAllTerminals, fitAllTerminalsImmediate, queu
 import { toggleTerminalSearch } from './search';
 import type { SplitNode, SplitBranch } from './layout';
 import { getWorkspaceAgentStatus } from './agent-indicator';
+import { applyAgentBadge } from './agent-badge';
 import { createOmnibar } from './omnibar';
 import { createMarkdownViewer } from './markdown-viewer';
 import { attachPanelContextMenu } from './panel-context-menu';
@@ -314,6 +315,8 @@ function renderPanel(panel: PanelState): HTMLElement {
   });
 
   pane.appendChild(header);
+  // 머리글을 새로 그렸으니 진행 중·완료 배지를 다시 붙인다 (상태 이벤트는 다음 변화 때까지 오지 않는다)
+  applyAgentBadge(pane, state.agentStatuses.get(panel.id));
 
   if (panel.type === 'terminal') {
     const mount = document.createElement('div');

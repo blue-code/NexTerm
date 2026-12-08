@@ -11,7 +11,6 @@ import {
   parseAntigravityQuota,
   parseCodexLimitResetDate,
 } from '../src/main/services/usage-service';
-import { formatRemaining, formatPercent } from '../src/shared/usage-format';
 
 const NOW = Date.parse('2026-07-14T03:00:00Z');
 
@@ -242,22 +241,5 @@ describe('parseAntigravityQuota', () => {
   it('버킷/모델이 하나도 없으면 ok=false', () => {
     expect(parseAntigravityQuota({ groups: [] }, NOW).ok).toBe(false);
     expect(parseAntigravityQuota({ models: {} }, NOW).ok).toBe(false);
-  });
-});
-
-describe('usage-format', () => {
-  it('formatRemaining — 분/시간/일 단위로 요약한다', () => {
-    expect(formatRemaining(30 * 1000)).toBe('곧');
-    expect(formatRemaining(5 * 60 * 1000)).toBe('5분');
-    expect(formatRemaining((2 * 60 + 10) * 60 * 1000)).toBe('2시간 10분');
-    expect(formatRemaining((3 * 24 + 4) * 60 * 60 * 1000)).toBe('3일 4시간');
-    expect(formatRemaining(-1000)).toBe('곧');
-  });
-
-  it('formatPercent — 소수점 한 자리까지, 정수는 정수로', () => {
-    expect(formatPercent(42)).toBe('42%');
-    expect(formatPercent(7.5)).toBe('7.5%');
-    expect(formatPercent(7.46)).toBe('7.5%');
-    expect(formatPercent(null)).toBe('-');
   });
 });

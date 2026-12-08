@@ -3,7 +3,7 @@
  * 패널 헤더와 사이드바에 에이전트 활성/완료 상태를 표시한다.
  */
 import { state, electronAPI, triggerSidebarRender } from './state';
-import { t } from '../shared/i18n';
+import { applyAgentBadge } from './agent-badge';
 import type { AgentStatusChangePayload } from '../shared/agent-types';
 
 /** 에이전트 상태 변경 IPC 리스너 등록 */
@@ -31,40 +31,11 @@ export function initAgentListeners(): void {
   });
 }
 
-/** 패널 헤더의 에이전트 배지를 갱신한다 */
+/** 패널 헤더의 에이전트 배지를 갱신한다 (다른 워크스페이스의 패널이면 DOM이 없어 건너뛰고, 전환 때 renderPanel이 붙인다) */
 function updatePanelBadge(panelId: string): void {
   const pane = document.querySelector(`.split-pane[data-panel-id="${panelId}"]`);
   if (!pane) return;
-
-  const header = pane.querySelector('.panel-header');
-  if (!header) return;
-
-  // 기존 배지 제거
-  header.querySelector('.agent-badge')?.remove();
-
-  const info = state.agentStatuses.get(panelId);
-  if (!info || info.status === 'idle') {
-    pane.classList.remove('agent-active', 'agent-completed');
-    return;
-  }
-
-  // 배지 생성
-  const badge = document.createElement('span');
-  badge.className = `agent-badge agent-${info.status}`;
-  badge.textContent = info.name ?? 'AI';
-  badge.title = info.status === 'active'
-    ? t('agent.tooltip_working', { name: info.name ?? 'AI' })
-    : t('agent.tooltip_completed', { name: info.name ?? 'AI' });
-
-  // 패널 타이틀 영역에 삽입
-  const titleDiv = header.querySelector('.panel-title');
-  if (titleDiv) {
-    titleDiv.appendChild(badge);
-  }
-
-  // 패널 보더 효과
-  pane.classList.toggle('agent-active', info.status === 'active');
-  pane.classList.toggle('agent-completed', info.status === 'completed');
+  applyAgentBadge(pane, state.agentStatuses.get(panelId));
 }
 
 /** 워크스페이스에 활성 에이전트가 있는지 확인 */

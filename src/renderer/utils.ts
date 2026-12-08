@@ -6,6 +6,15 @@ export function generateId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/**
+ * 비활성 패널 불투명도(settings.unfocusedPanelOpacity) 정규화.
+ * 설정 화면 없이 settings.json에만 있는 값이라 손으로 고친 값도 들어온다 — 0이면 패널이 사라지므로 0.2를 바닥으로 둔다.
+ */
+export function normalizeUnfocusedOpacity(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return 0.6;
+  return Math.min(1, Math.max(0.2, value));
+}
+
 export function formatTime(ts: number): string {
   const d = new Date(ts);
   return d.toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit' });

@@ -174,6 +174,13 @@ registerLocale('zh', {
   'usage.reset_suffix': '{time}后重置',
   'usage.stale_suffix': '{time}前的数据',
   'usage.stale_tooltip': '最后活动时的数据',
+  // 남은 시간
+  'time.soon': '不到1分钟',
+  'time.minutes': '{m}分钟',
+  'time.hours': '{h}小时',
+  'time.hours_minutes': '{h}小时{m}分钟',
+  'time.days': '{d}天',
+  'time.days_hours': '{d}天{h}小时',
   'usage.window_session': '会话（{hours}h）',
   'usage.window_weekly': '每周',
   'usage.window_days': '{days}天',

@@ -174,6 +174,13 @@ registerLocale('en', {
   'usage.reset_suffix': 'resets in {time}',
   'usage.stale_suffix': 'as of {time} ago',
   'usage.stale_tooltip': 'Data as of last activity',
+  // 남은 시간 — '<1m'은 'resets in <1m' / 'as of <1m ago' 어느 쪽에 끼워도 읽힌다
+  'time.soon': '<1m',
+  'time.minutes': '{m}m',
+  'time.hours': '{h}h',
+  'time.hours_minutes': '{h}h {m}m',
+  'time.days': '{d}d',
+  'time.days_hours': '{d}d {h}h',
   'usage.window_session': 'Session ({hours}h)',
   'usage.window_weekly': 'Weekly',
   'usage.window_days': '{days}d',

@@ -537,14 +537,15 @@ body.presentation-mode #app {
   height: auto;
 }
 
-/* 비활성 패널 반투명 처리 */
+/* 비활성 패널 반투명 처리 — 값은 settings.unfocusedPanelOpacity (app.ts가 변수로 넣는다) */
 .split-pane.unfocused {
-  opacity: 0.6;
+  opacity: var(--unfocused-panel-opacity, 0.6);
   transition: opacity 0.2s;
 }
 
+/* hover는 원래 0.85로 살짝 밝혔다. 설정값이 그보다 높으면 더 어두워지지 않게 큰 쪽을 쓴다 */
 .split-pane.unfocused:hover {
-  opacity: 0.85;
+  opacity: max(var(--unfocused-panel-opacity, 0.6), 0.85);
 }
 
 .split-pane.focused {

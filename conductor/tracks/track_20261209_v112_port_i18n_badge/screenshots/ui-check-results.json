@@ -1,0 +1,52 @@
+[
+  {
+    "name": "이 PC에 WMIC.exe 없음 (wmic 없는 Windows 11 조건)",
+    "ok": true,
+    "detail": "C:\\Windows\\System32\\wbem\\WMIC.exe"
+  },
+  {
+    "name": "사이드바 todo-app에 :5173 (localhost=::1, npm run dev 체인)",
+    "ok": true,
+    "detail": "[{\"name\":\"todo-app\",\"ports\":\":5173\"},{\"name\":\"api-server\",\"ports\":\":8080\"},{\"name\":\"infra\",\"ports\":\"\"}]"
+  },
+  {
+    "name": "사이드바 api-server에 :8080 (127.0.0.1)",
+    "ok": true,
+    "detail": "[{\"name\":\"todo-app\",\"ports\":\":5173\"},{\"name\":\"api-server\",\"ports\":\":8080\"},{\"name\":\"infra\",\"ports\":\"\"}]"
+  },
+  {
+    "name": "영어 상태바: resets in 2h 23m",
+    "ok": true,
+    "detail": "Claude CodeSession (5h) 38% (resets in 2h 23m)·Weekly 21% (resets in 3d 4h)|CodexSession (5h) 12% (resets in 47m)·Weekly 9% (resets in 5d)"
+  },
+  {
+    "name": "영어 상태바: 3d 4h / 47m 표기",
+    "ok": true,
+    "detail": "Claude CodeSession (5h) 38% (resets in 2h 23m)·Weekly 21% (resets in 3d 4h)|CodexSession (5h) 12% (resets in 47m)·Weekly 9% (resets in 5d)"
+  },
+  {
+    "name": "영어 상태바에 한글 없음",
+    "ok": true,
+    "detail": "Claude CodeSession (5h) 38% (resets in 2h 23m)·Weekly 21% (resets in 3d 4h)|CodexSession (5h) 12% (resets in 47m)·Weekly 9% (resets in 5d)"
+  },
+  {
+    "name": "전환 전 Claude Code 배지",
+    "ok": true,
+    "detail": "{\"text\":\"Claude Code\",\"cls\":\"agent-badge agent-active\"}"
+  },
+  {
+    "name": "워크스페이스 전환 직후(0.3초) 배지 유지",
+    "ok": true,
+    "detail": "{\"text\":\"Claude Code\",\"cls\":\"agent-badge agent-active\"}"
+  },
+  {
+    "name": "unfocusedPanelOpacity 기본 0.6",
+    "ok": true,
+    "detail": "0.6"
+  },
+  {
+    "name": "unfocusedPanelOpacity 0.35 반영",
+    "ok": true,
+    "detail": "0.35"
+  }
+]
