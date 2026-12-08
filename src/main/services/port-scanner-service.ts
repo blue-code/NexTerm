@@ -13,10 +13,12 @@
  *
  * 프로세스 트리 소스 (1.1.2):
  *   최신 Windows 11(24H2~)은 wmic가 기본 제거돼 있어 1.1.1까지는 포트가 하나도 안 나왔다.
- *   WMIC.exe가 있으면 그대로 쓰고(Windows 10, 시작이 가벼움), 없거나 실패하면 PowerShell CIM으로 읽는다.
- *   PowerShell은 한 번에 0.5초 남짓 걸리므로 트리는 "처음 보는 리스닝 PID가 생겼을 때"만 다시 읽는다.
- *   부모 PID는 프로세스가 사는 동안 바뀌지 않아서, 이미 본 스냅숏에 있는 PID는 그 스냅숏으로 판단해도 같다.
- *   PID 재사용에 대비해 최대 60초마다 한 번은 새로 읽는다.
+ *   1) NexTermProcTree.exe (native/proc-tree, Toolhelp 스냅숏) — 실행당 약 35ms라 1.1.1처럼 폴링마다 읽는다.
+ *   2) WMIC.exe — 도우미가 없거나 막혔을 때 (Windows 10). 1.1.1과 같은 명령·주기.
+ *   3) PowerShell Get-CimInstance — 둘 다 안 될 때. 한 번에 0.5초 남짓이라 매 폴링은 비싸다.
+ *      그래서 이 경로만 "스냅숏 뒤로 새로 리스닝을 시작한 PID가 있을 때"(최대 60초 간격)만 다시 읽는다.
+ *      부모 PID는 프로세스가 사는 동안 바뀌지 않으므로, 스냅숏 때부터 계속 리스닝 중인 PID는 그 스냅숏으로 판단해도 같다.
+ *      한계: 리스닝 전에 잠깐 살다 죽은 중간 프로세스(런처)는 못 볼 수 있다 — 도우미·wmic 경로에는 없는 한계.
  */
 import { execFile } from 'child_process';
 import * as fs from 'fs';
@@ -32,7 +34,14 @@ export interface ProcessEntry {
   parentPid: number;
 }
 
-// 재조회 간격 — 최소값은 1.1.1의 트리 캐시 TTL(3초)과 같게 둬서 최악의 경우에도 그때보다 자주 돌지 않는다
+export type TreeSourceName = 'helper' | 'wmic' | 'powershell';
+
+export interface TreeResult {
+  entries: ProcessEntry[];
+  source: TreeSourceName;
+}
+
+// 재조회 간격 — 최소값은 1.1.1의 트리 캐시 TTL(3초)과 같게 둬서 어느 소스든 그때보다 자주 돌지 않는다
 const TREE_MIN_INTERVAL_MS = 3_000;
 const TREE_MAX_AGE_MS = 60_000;
 // 실패 뒤 쉬는 시간 — 정책으로 PowerShell이 막힌 PC에서 5초마다 실패 비용을 치르지 않게
@@ -95,37 +104,51 @@ export function parseNetstatListening(stdout: string): PortInfo[] {
 
 // ── 재조회 판단 (순수 함수) ──
 
+/**
+ * 트리를 다시 읽을지.
+ * - 가벼운 소스(도우미·wmic): 3초가 지나면 매번 — 1.1.1과 같은 주기라 잠깐 살다 죽는 중간 프로세스도 잡는다.
+ * - PowerShell: 스냅숏 뒤로 "새로 리스닝을 시작한" PID가 있을 때만(최대 60초 간격).
+ *   knownListeners = 스냅숏 때부터 끊기지 않고 리스닝 중인 PID. 리스닝을 멈췄다가 다시 열면 새로 본다
+ *   (그 사이 PID가 다른 프로그램에 재사용됐을 수 있으므로).
+ */
 export function needsTreeRefresh(input: {
   hasTree: boolean;
   ageMs: number;
+  cheapSource: boolean;
   listeningPids: Iterable<number>;
-  seenPids: ReadonlySet<number>;
+  knownListeners: ReadonlySet<number>;
 }): boolean {
   if (!input.hasTree) return true;
-  if (input.ageMs >= TREE_MAX_AGE_MS) return true;
   if (input.ageMs < TREE_MIN_INTERVAL_MS) return false;
+  if (input.cheapSource) return true;
+  if (input.ageMs >= TREE_MAX_AGE_MS) return true;
   for (const pid of input.listeningPids) {
-    if (!input.seenPids.has(pid)) return true;
+    if (!input.knownListeners.has(pid)) return true;
   }
   return false;
 }
 
 // ── 트리 소스 ──
 
-type TreeQuery = () => Promise<ProcessEntry[]>;
+type TreeQuery = () => Promise<TreeResult>;
+
+export interface TreeSource {
+  name: TreeSourceName;
+  run: () => Promise<ProcessEntry[]>;
+}
 
 /** 소스를 순서대로 시도하고, 처음 성공한 소스를 이후에도 먼저 쓴다. 빈 결과는 실패로 본다 */
-export function createFallbackTreeQuery(sources: TreeQuery[]): TreeQuery {
+export function createFallbackTreeQuery(sources: TreeSource[]): TreeQuery {
   let preferred = 0;
   return async () => {
     let lastError: unknown = new Error('프로세스 트리 소스 없음');
     for (let i = 0; i < sources.length; i++) {
       const idx = (preferred + i) % sources.length;
       try {
-        const entries = await sources[idx]();
+        const entries = await sources[idx].run();
         if (entries.length === 0) throw new Error('빈 프로세스 목록');
         preferred = idx;
-        return entries;
+        return { entries, source: sources[idx].name };
       } catch (err) {
         lastError = err;
       }
@@ -134,7 +157,7 @@ export function createFallbackTreeQuery(sources: TreeQuery[]): TreeQuery {
   };
 }
 
-const SYSTEM_ROOT = process.env.SystemRoot || process.env.windir || 'C:\\Windows';
+const SYSTEM_ROOT = process.env.SystemRoot || process.env.windir || 'C:\Windows';
 const WMIC_PATH = path.join(SYSTEM_ROOT, 'System32', 'wbem', 'WMIC.exe');
 const POWERSHELL_PATH = path.join(SYSTEM_ROOT, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
 const NETSTAT_PATH = path.join(SYSTEM_ROOT, 'System32', 'NETSTAT.EXE');
@@ -146,15 +169,29 @@ const PS_PROCESS_TREE_SCRIPT =
   + "Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId | ForEach-Object { '{0},{1}' -f $_.ProcessId, $_.ParentProcessId }";
 
 export interface ProcessTreeCommand {
-  name: 'wmic' | 'powershell';
+  name: TreeSourceName;
   file: string;
   args: string[];
   timeoutMs: number;
   parse(stdout: string): ProcessEntry[];
 }
 
-export function buildProcessTreeCommands(wmicExists: boolean): ProcessTreeCommand[] {
-  const powershell: ProcessTreeCommand = {
+/** 시도할 소스 목록 (도우미 → wmic → PowerShell, 있는 것만) */
+export function buildProcessTreeCommands(opts: { helperPath: string | null; wmicExists: boolean }): ProcessTreeCommand[] {
+  const commands: ProcessTreeCommand[] = [];
+  if (opts.helperPath) {
+    commands.push({ name: 'helper', file: opts.helperPath, args: [], timeoutMs: 5_000, parse: parsePidPairLines });
+  }
+  if (opts.wmicExists) {
+    commands.push({
+      name: 'wmic',
+      file: WMIC_PATH,
+      args: ['process', 'get', 'ProcessId,ParentProcessId', '/format:csv'],
+      timeoutMs: 5_000,
+      parse: parseWmicProcessCsv,
+    });
+  }
+  commands.push({
     name: 'powershell',
     file: POWERSHELL_PATH,
     // 스크립트를 인자로 그대로 넘기면 따옴표·$ 처리가 셸마다 달라져서 UTF-16LE base64로 넘긴다
@@ -165,18 +202,8 @@ export function buildProcessTreeCommands(wmicExists: boolean): ProcessTreeComman
     // 부팅 직후·백신 검사 중에는 PowerShell 첫 실행이 수 초 걸린다
     timeoutMs: 15_000,
     parse: parsePidPairLines,
-  };
-  if (!wmicExists) return [powershell];
-  return [
-    {
-      name: 'wmic',
-      file: WMIC_PATH,
-      args: ['process', 'get', 'ProcessId,ParentProcessId', '/format:csv'],
-      timeoutMs: 5_000,
-      parse: parseWmicProcessCsv,
-    },
-    powershell,
-  ];
+  });
+  return commands;
 }
 
 /** 콘솔 창 없이 실행하고 stdout을 돌려준다. stdin은 바로 닫는다(wmic가 입력을 기다리며 멈추는 문제 예방) */
@@ -192,11 +219,34 @@ function runHidden(file: string, args: string[], timeoutMs: number): Promise<str
   });
 }
 
-function createDefaultProcessTreeQuery(): TreeQuery {
-  const commands = buildProcessTreeCommands(fs.existsSync(WMIC_PATH));
-  return createFallbackTreeQuery(
-    commands.map((cmd) => async () => cmd.parse(await runHidden(cmd.file, cmd.args, cmd.timeoutMs))),
-  );
+function createDefaultProcessTreeQuery(helperPath: string | null): TreeQuery {
+  const commands = buildProcessTreeCommands({
+    helperPath: helperPath && fs.existsSync(helperPath) ? helperPath : null,
+    wmicExists: fs.existsSync(WMIC_PATH),
+  });
+  return createFallbackTreeQuery(commands.map((cmd) => ({
+    name: cmd.name,
+    run: async () => cmd.parse(await runHidden(cmd.file, cmd.args, cmd.timeoutMs)),
+  })));
+}
+
+export const PROC_TREE_HELPER_EXE = 'NexTermProcTree.exe';
+
+/**
+ * 도우미 exe 위치. 패키지 실행은 resources/proc-tree(package.json의 extraResources),
+ * 개발 실행은 dist/main 옆의 dist/proc-tree(npm run build). 없으면 null.
+ */
+export function resolveProcTreeHelperPath(opts: {
+  resourcesPath: string | undefined;
+  mainDir: string;
+  exists?: (p: string) => boolean;
+}): string | null {
+  const exists = opts.exists ?? fs.existsSync;
+  const candidates = [
+    opts.resourcesPath ? path.join(opts.resourcesPath, 'proc-tree', PROC_TREE_HELPER_EXE) : null,
+    path.join(opts.mainDir, '..', 'proc-tree', PROC_TREE_HELPER_EXE),
+  ];
+  return candidates.find((p): p is string => !!p && exists(p)) ?? null;
 }
 
 async function defaultListeningPortQuery(): Promise<PortInfo[]> {
@@ -206,26 +256,32 @@ async function defaultListeningPortQuery(): Promise<PortInfo[]> {
 // ── 서비스 ──
 
 export interface PortScannerDeps {
+  /** NexTermProcTree.exe 경로 (main이 패키지/개발 실행에 맞춰 넘긴다). 없으면 wmic·PowerShell만 쓴다 */
+  helperPath?: string | null;
   queryProcessTree?: TreeQuery;
   queryListeningPorts?: () => Promise<PortInfo[]>;
   now?: () => number;
+  /** 소스 결정·변경과 조회 실패만 남긴다 (현장에서 "포트가 안 나온다" 문의를 볼 때 쓰려고) */
+  log?: (line: string) => void;
 }
 
 interface TreeSnapshot {
   entries: ProcessEntry[];
   takenAt: number;
-  // 이 스냅숏을 찍을 때 트리에 있었거나 이미 리스닝 중이던 PID — 여기 없는 리스닝 PID가 보이면 다시 읽는다
-  seenPids: Set<number>;
+  source: TreeSourceName;
 }
 
 export class PortScannerService {
   private readonly queryProcessTree: TreeQuery;
   private readonly queryListeningPorts: () => Promise<PortInfo[]>;
   private readonly now: () => number;
+  private readonly log: (line: string) => void;
 
   private tree: TreeSnapshot | null = null;
   private treeInFlight: Promise<ProcessEntry[]> | null = null;
   private treeRetryAfter = 0;
+  // 스냅숏 때부터 끊기지 않고 리스닝 중인 PID (PowerShell 경로의 재조회 판단용)
+  private knownListeners = new Set<number>();
   private portCache: { data: PortInfo[]; timestamp: number } | null = null;
 
   // 누적 PID 추적: conpty PID → 지금까지 관측된 모든 자손 PID
@@ -233,9 +289,10 @@ export class PortScannerService {
   private cumulativePids = new Map<number, Set<number>>();
 
   constructor(deps: PortScannerDeps = {}) {
-    this.queryProcessTree = deps.queryProcessTree ?? createDefaultProcessTreeQuery();
+    this.queryProcessTree = deps.queryProcessTree ?? createDefaultProcessTreeQuery(deps.helperPath ?? null);
     this.queryListeningPorts = deps.queryListeningPorts ?? defaultListeningPortQuery;
     this.now = deps.now ?? Date.now;
+    this.log = deps.log ?? (() => {});
   }
 
   /**
@@ -315,27 +372,34 @@ export class PortScannerService {
 
   /** 필요할 때만 프로세스 트리를 다시 읽는다. 실패하면 이전 트리(없으면 빈 목록)를 쓴다 */
   private async getProcessTree(ports: PortInfo[]): Promise<ProcessEntry[]> {
+    const listening = new Set(ports.map((p) => p.pid));
+    // 리스닝을 멈춘 PID는 "계속 리스닝 중" 집합에서 뺀다 — 다시 열면 새 리스너로 보고 트리를 다시 읽는다
+    for (const pid of this.knownListeners) {
+      if (!listening.has(pid)) this.knownListeners.delete(pid);
+    }
     if (this.treeInFlight) return this.treeInFlight;
 
     const now = this.now();
-    const listeningPids = ports.map((p) => p.pid);
     const refresh = now >= this.treeRetryAfter && needsTreeRefresh({
       hasTree: this.tree !== null,
       ageMs: this.tree ? now - this.tree.takenAt : Infinity,
-      listeningPids,
-      seenPids: this.tree?.seenPids ?? new Set(),
+      cheapSource: this.tree !== null && this.tree.source !== 'powershell',
+      listeningPids: listening,
+      knownListeners: this.knownListeners,
     });
     if (!refresh) return this.tree?.entries ?? [];
 
     this.treeInFlight = (async () => {
       try {
-        const entries = await this.queryProcessTree();
-        const seenPids = new Set(entries.map((e) => e.pid));
-        for (const pid of listeningPids) seenPids.add(pid);
-        this.tree = { entries, takenAt: this.now(), seenPids };
+        const { entries, source } = await this.queryProcessTree();
+        if (source !== this.tree?.source) this.log(`포트 스캐너 프로세스 트리 소스: ${source} (프로세스 ${entries.length}개)`);
+        this.tree = { entries, takenAt: this.now(), source };
+        // 스냅숏 시점에 리스닝 중이던 PID는 이 스냅숏으로 판단한다(조회 뒤에도 트리에 없으면 이미 죽은 것)
+        this.knownListeners = new Set(listening);
         return entries;
-      } catch {
+      } catch (err) {
         this.treeRetryAfter = this.now() + TREE_FAILURE_BACKOFF_MS;
+        this.log(`포트 스캐너 프로세스 트리 조회 실패 — 60초 뒤 다시 시도: ${err instanceof Error ? err.message : String(err)}`);
         return this.tree?.entries ?? [];
       } finally {
         this.treeInFlight = null;

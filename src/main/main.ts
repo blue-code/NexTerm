@@ -28,7 +28,7 @@ const isDev = !app.isPackaged;
 const appRoot = path.join(__dirname, '../..');
 import { TerminalService } from './services/terminal-service';
 import { GitService } from './services/git-service';
-import { PortScannerService } from './services/port-scanner-service';
+import { PortScannerService, resolveProcTreeHelperPath } from './services/port-scanner-service';
 import { SessionService } from './services/session-service';
 import { AgentDetectService } from './services/agent-detect-service';
 import { BrowserHistoryService } from './services/browser-history-service';
@@ -87,7 +87,13 @@ const log = createLogger('main');
 const windowManager = new WindowManagerService();
 const terminalService = new TerminalService();
 const gitService = new GitService();
-const portScanner = new PortScannerService();
+// wmic 없는 Windows 11 대응: 부모 PID는 Toolhelp 도우미로 읽는다(없으면 wmic → PowerShell)
+const portScanner = new PortScannerService({
+  helperPath: process.platform === 'win32'
+    ? resolveProcTreeHelperPath({ resourcesPath: process.resourcesPath, mainDir: __dirname })
+    : null,
+  log: (line) => log.info(line),
+});
 const sessionService = new SessionService();
 const agentDetectService = new AgentDetectService();
 const browserHistoryService = new BrowserHistoryService();

@@ -45,14 +45,14 @@ impact_matrix:
 ## 4. 범위
 
 **In**
-- 포트 스캐너의 프로세스 트리 조회 경로(wmic 우선, 없으면 PowerShell CIM)와 갱신 주기 조정, netstat IPv6 포함
+- 포트 스캐너의 프로세스 트리 조회 경로(Toolhelp 도우미 → wmic → PowerShell CIM)와 소스별 갱신 주기, netstat IPv6 포함
 - `formatRemaining` i18n 전환과 4개 언어 문구
 - 에이전트 배지를 패널 렌더 때 다시 적용
 - 버전 1.1.2(패키지 1.1.2.0), 스토어용 appx 생성
 - (여유 시) `unfocusedPanelOpacity` 반영
 
 **Out**
-- `terminal-service.ts`의 자식 콘솔 감시(`start cmd /k` 가로채기)도 wmic를 쓴다. 2초 주기라 PowerShell로 바꾸려면 상주 프로세스가 필요해 이번 범위에서 뺀다(review.md 후속 작업에 기록).
+- `terminal-service.ts`의 자식 콘솔 감시(`start cmd /k` 가로채기)도 wmic를 쓴다. 2초 주기에 프로세스 이름·명령줄까지 필요해 이번 범위에서 뺀다(review.md 후속 작업에 기록).
 - Partner Center 업로드·제출, 스토어 목록·스크린숏 변경
 - master 병합
 

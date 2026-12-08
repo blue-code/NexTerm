@@ -24,7 +24,7 @@ impact_matrix:
 - 포트: wmic 없이 동작, wmic 있는 Windows 10에서도 동작, 주기 조회 비용·PowerShell 시작 지연 고려
 - 남은 시간: 앱의 기존 i18n(`t()` + `src/shared/locales/*.ts`)으로 4개 언어
 - 배지: 재렌더 뒤에도 유지
-- 1.1.1 게시본 라인(`fix/taskbar-icon`)에 작게 얹는다. 패키징 구조(extraResources 등)는 바꾸지 않는다.
+- 1.1.1 게시본 라인(`fix/taskbar-icon`)에 작게 얹는다. 패키징은 extraResources에 도우미 1개만 더한다(Codex 1차 반영 뒤).
 
 ## 2. 제약 사항
 
@@ -46,6 +46,8 @@ impact_matrix:
 | `powershell` 빈 실행(`exit 0`) | 170~200ms |
 | `powershell` + `Get-CimInstance Win32_Process -Property ProcessId,ParentProcessId` | 525~745ms |
 | `powershell` + `[wmisearcher]` | 500~575ms |
+| 상주 `powershell`에서 같은 CIM 조회 반복 | 260~350ms (첫 회 710ms), 상주 메모리 약 90MB |
+| Toolhelp 스냅숏 C# exe (`NexTermProcTree.exe`) | 35~36ms (첫 회 134ms) |
 | `netstat -ano -p TCP \| findstr LISTENING` | 25~84ms |
 
 프로세스 529개 기준. WMI 조회 자체가 300ms 남짓이고, PowerShell 시작이 200ms 정도 더 붙는다.
@@ -55,18 +57,28 @@ impact_matrix:
 | 안 | 내용 | 장점 | 단점 |
 |---|---|---|---|
 | A | 매 폴링 PowerShell `Get-CimInstance` | 단순 | 5초마다 0.5초짜리 프로세스. 1.1.1(wmic)보다 비싸다 |
-| B | 상주 PowerShell(stdin 명령 루프) | 시작 지연 1회 | 상주 메모리 50MB 이상, 프로세스 수명·재시작·응답 경계 관리 코드가 늘어난다. WMI 비용(300ms)은 그대로 |
-| C | C# 도우미 exe(Toolhelp32 스냅숏) | 조회 수 ms | 빌드·패키징(extraResources)·테스트 범위가 커진다. 게시본 라인에 새 실행 파일 추가 |
+| B | 상주 PowerShell(stdin 명령 루프) | 시작 지연 1회 | 측정: 조회당 260~350ms·PowerShell CPU 30~50ms지만 **상주 메모리 약 90MB**. 수명·재시작·응답 경계 관리 코드가 늘어난다 |
+| C | C# 도우미 exe(Toolhelp32 스냅숏) | 측정: **실행당 약 35ms**, 5.5KB, 상주 없음 | 빌드 스크립트·extraResources에 한 줄씩 추가 |
 | D | `Get-NetTCPConnection` | 포트·PID 한 번에 | 그 자체가 CIM이라 netstat보다 느리고, 트리는 여전히 따로 필요 |
-| **E (선택)** | **트리 소스: wmic가 있으면 wmic, 없으면 PowerShell CIM. 트리는 "새 리스닝 PID가 보일 때만" 다시 읽는다(최소 3초, 최대 60초 간격)** | 평소 폴링은 netstat 하나만 돈다. Windows 10 경로 유지. 코드 추가가 작다 | 트리를 덜 읽으므로, 리스닝 전에 잠깐 살다 죽은 중간 프로세스는 놓칠 수 있다 |
+| E | 트리 소스 wmic → PowerShell, 트리는 "새 리스닝 PID가 보일 때만" 다시 읽음 | 평소 폴링은 netstat 하나만 돈다 | 리스닝 전에 죽은 중간 프로세스를 영영 못 본다, 캐시 동안 PID 재사용 오귀속(Codex 1차 #1·#2) |
+| **C+E (최종)** | **도우미 → wmic → PowerShell 순으로 시도. 도우미·wmic는 1.1.1처럼 폴링마다, PowerShell일 때만 E의 지연 재조회** | 일반 경로(도우미)는 1.1.1보다 싸고 같은 정확도. 도우미가 막혀도 포트는 나온다 | 새 실행 파일 1개. PowerShell 경로에는 E의 한계 중 #1이 남는다 |
+
+처음에는 E로 구현했다(6d33f74). Codex 1차 점검이 E의 정확도 회귀 2건을 짚어서 C+E로 바꿨다(codex-review-1.md).
 
 ## 5. 선택 이유
 
-- 부모 PID는 프로세스가 사는 동안 바뀌지 않는다. 이미 본 트리 스냅숏에 들어 있는 리스닝 PID라면, 그 스냅숏으로 판단해도 결과가 같다. 트리를 다시 읽을 이유는 "스냅숏에 없는 리스닝 PID가 나타났을 때"뿐이다.
-  - 예외는 PID 재사용이다. 최대 60초마다 한 번은 새로 읽어 영향 시간을 묶는다.
-- 그래서 비용은 "개발 서버가 새로 뜰 때 0.5초 1회 + 최대 60초마다 1회"가 된다. 1.1.1의 "5초마다 wmic 1회"보다 싸다.
-- 상주 프로세스(B)나 새 exe(C)는 게시본 라인에 얹기에는 바뀌는 면이 크다. E로 충분히 싸지면 둘 다 필요 없다.
-- wmic가 있으면 wmic를 먼저 쓴다. Windows 10에서는 1.1.1과 같은 명령이고, 시작이 PowerShell보다 가볍다. 존재 여부는 `%SystemRoot%\System32\wbem\WMIC.exe` 파일 확인으로 정한다(프로세스를 띄우지 않음).
+- **C+E로 바꾼 이유:** E는 비용을 줄이는 대신 "트리를 덜 읽는다"는 대가가 있었다. 1.1.1은 5초마다 트리를 읽어, 잠깐 살다 죽는 런처도 살아 있는 동안 한 번은 봤다. Toolhelp 도우미는 PowerShell의 1/15 비용이라, 1.1.1과 같은 주기로 읽어도 1.1.1(wmic)보다 싸다. 비용과 정확도를 둘 다 지킬 수 있는 경로가 있으니 그것을 기본으로 둔다.
+- 도우미는 스토어 도우미(NexTermStore.exe)와 합치지 않았다. 라이선스 경로를 건드리지 않으려는 것이다. 빌드는 같은 csc 탐색(Roslyn → .NET Framework csc C# 5)을 쓴다.
+- E는 도우미·wmic가 모두 안 될 때(백신·정책 차단 등)의 대체 경로로만 남긴다. 아래 E 설명은 그 경로에 그대로 적용된다.
+
+### E(PowerShell 대체 경로)의 근거
+
+
+- 부모 PID는 프로세스가 사는 동안 바뀌지 않는다. 스냅숏 때부터 끊기지 않고 리스닝 중인 PID라면, 그 스냅숏으로 판단해도 결과가 같다. 그래서 "스냅숏 뒤로 새로 리스닝을 시작한 PID"가 있을 때만 다시 읽는다. 리스닝을 멈췄다가 다시 연 PID도 새 PID로 본다(그 사이 재사용됐을 수 있다).
+  - 최대 60초마다 한 번은 새로 읽는다.
+- 비용은 "개발 서버가 새로 뜰 때 0.5초 1회 + 최대 60초마다 1회"다.
+- 한계: 리스닝 전에 죽은 중간 프로세스는 못 본다(Codex 1차 #1). 도우미·wmic 경로에는 없는 한계다.
+- wmic 존재 여부는 `%SystemRoot%\System32\wbem\WMIC.exe` 파일 확인으로 정한다(프로세스를 띄우지 않음). Windows 10에서 도우미가 막혀도 1.1.1과 같은 wmic 명령·주기로 돈다.
 - 조회 실패(정책으로 PowerShell 차단 등) 뒤에는 60초 동안 재시도하지 않고 이전 트리를 쓴다.
 - netstat은 `-p TCP`를 빼고 전체를 읽어 IPv6(`[::1]:5173`)까지 본다. 리스닝 판정은 "TCP 행 + 원격 포트 0"으로 하고 상태 문자열에 기대지 않는다. cmd·findstr 없이 `netstat.exe`를 직접 띄운다.
 
@@ -83,5 +95,6 @@ impact_matrix:
 ## 6. 기술적 리스크
 
 - PowerShell 첫 실행이 느린 PC(부팅 직후, 백신 검사)는 수 초 걸릴 수 있다 → 타임아웃 15초, 실패 시 60초 쉼.
-- 트리를 덜 읽어 생기는 누락은 위 5의 가정에 기댄다. 실제 앱에서 Vite형 서버로 확인한다.
+- 도우미 exe가 백신·정책에 막히면 wmic → PowerShell로 내려간다. 어느 소스를 쓰는지 main 로그에 한 줄 남긴다(`포트 스캐너 프로세스 트리 소스: helper`).
+- 도우미는 .NET Framework 4.x 런타임이 필요하다. 스토어 도우미와 같은 조건이라 새 요구 사항은 아니다.
 - 자식 콘솔 감시(`terminal-service.ts`)의 wmic 의존은 이번에 고치지 않는다. Windows 11 24H2 이상에서 Pro의 "배치 파일 `start` 콘솔을 패널로 가로채기"도 동작하지 않을 것으로 보인다(후속 과제).

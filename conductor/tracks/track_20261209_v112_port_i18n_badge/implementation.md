@@ -27,10 +27,12 @@ impact_matrix:
 
 ```
 renderer polling.ts ──port:scan──▶ main PortScannerService
-                                      ├─ queryListeningPorts()  netstat.exe -ano → parseNetstatListening
-                                      └─ queryProcessTree()     (필요할 때만)
-                                           ├─ WMIC.exe 있으면: wmic process get ... /format:csv → parseWmicProcessCsv
-                                           └─ 없거나 실패: powershell -EncodedCommand (Get-CimInstance) → parsePidPairLines
+                                      ├─ queryListeningPorts()  netstat.exe -ano → parseNetstatListening   (2초 캐시)
+                                      └─ queryProcessTree()     createFallbackTreeQuery — 처음 성공한 소스를 이후 먼저 씀
+                                           ├─ helper     resources/proc-tree/NexTermProcTree.exe (Toolhelp) → parsePidPairLines
+                                           ├─ wmic       System32\wbem\WMIC.exe가 있을 때 → parseWmicProcessCsv
+                                           └─ powershell -EncodedCommand (Get-CimInstance) → parsePidPairLines
+                                         재조회: helper·wmic = 3초 이상 지나면 매번 / powershell = 새 리스너가 있을 때만(최대 60초)
 
 renderer usage-status.ts ──▶ shared usage-format.formatRemaining ──▶ shared i18n t('time.*')
 
@@ -42,36 +44,44 @@ render.renderPanel (재렌더) ────────────────�
 
 ### 3-1. `src/main/services/port-scanner-service.ts`
 
+> 6d33f74의 첫 명세(wmic → PowerShell + 지연 재조회)는 Codex 1차 지적으로 아래처럼 바뀌었다. 바뀐 이유는 analysis.md 4·5절.
+
 ```ts
 export interface PortInfo { port: number; pid: number }
 export interface ProcessEntry { pid: number; parentPid: number }
+export type TreeSourceName = 'helper' | 'wmic' | 'powershell';
+export interface TreeResult { entries: ProcessEntry[]; source: TreeSourceName }
 
-/** wmic CSV(Node,ParentProcessId,ProcessId) → 항목. 머리글·빈 줄·잘못된 줄은 건너뛴다 */
-export function parseWmicProcessCsv(stdout: string): ProcessEntry[];
-/** "pid,parentPid" 줄 목록(PowerShell 출력) → 항목 */
-export function parsePidPairLines(stdout: string): ProcessEntry[];
-/** netstat -ano 전체 출력 → 리스닝 TCP(IPv4·IPv6) 포트. 원격 포트 0인 TCP 행만, 포트 ≥1024, (port,pid) 중복 제거 */
-export function parseNetstatListening(stdout: string): PortInfo[];
+export function parseWmicProcessCsv(stdout: string): ProcessEntry[];   // Node,ParentProcessId,ProcessId
+export function parsePidPairLines(stdout: string): ProcessEntry[];     // "pid,parentPid" 줄 (도우미·PowerShell 공용)
+export function parseNetstatListening(stdout: string): PortInfo[];     // 원격 포트 0인 TCP 행(IPv4·IPv6), 포트 ≥1024, 중복 제거
 
 /** 트리 재조회 판단 (순수) */
 export function needsTreeRefresh(input: {
   hasTree: boolean;
-  ageMs: number;              // 마지막 성공 조회 뒤 경과
+  ageMs: number;                          // 마지막 성공 조회 뒤 경과
+  cheapSource: boolean;                   // 마지막 성공 소스가 helper·wmic인가
   listeningPids: Iterable<number>;
-  seenPids: ReadonlySet<number>; // 마지막 조회 때 트리에 있었거나 그때 이미 리스닝 중이던 PID
+  knownListeners: ReadonlySet<number>;    // 스냅숏 때부터 끊기지 않고 리스닝 중인 PID
 }): boolean;
-// 규칙: 트리 없음 → true / ageMs ≥ 60초 → true / ageMs < 3초 → false / seenPids에 없는 리스닝 PID → true / 그 외 false
+// 트리 없음 → true / 3초 미만 → false / cheap → true / 60초 이상 → true / knownListeners에 없는 리스닝 PID → true / 그 외 false
 
-/** 소스를 순서대로 시도하고, 처음 성공한 소스를 이후에도 먼저 쓴다. 전부 실패하면 마지막 오류를 던진다 */
-export function createFallbackTreeQuery(sources: Array<() => Promise<ProcessEntry[]>>): () => Promise<ProcessEntry[]>;
+export interface TreeSource { name: TreeSourceName; run(): Promise<ProcessEntry[]> }
+export function createFallbackTreeQuery(sources: TreeSource[]): () => Promise<TreeResult>;  // 빈 결과도 실패
 
-/** 기본 소스 목록: WMIC.exe가 있으면 [wmic, powershell], 없으면 [powershell] */
-export function buildProcessTreeCommands(wmicExists: boolean): Array<{ name: 'wmic' | 'powershell'; file: string; args: string[]; timeoutMs: number; parse(stdout: string): ProcessEntry[] }>;
+export interface ProcessTreeCommand { name: TreeSourceName; file: string; args: string[]; timeoutMs: number; parse(stdout: string): ProcessEntry[] }
+export function buildProcessTreeCommands(opts: { helperPath: string | null; wmicExists: boolean }): ProcessTreeCommand[];
+
+export const PROC_TREE_HELPER_EXE = 'NexTermProcTree.exe';
+/** 패키지: resourcesPath/proc-tree, 개발: mainDir/../proc-tree. 없으면 null */
+export function resolveProcTreeHelperPath(opts: { resourcesPath: string | undefined; mainDir: string; exists?: (p: string) => boolean }): string | null;
 
 export interface PortScannerDeps {
-  queryProcessTree?: () => Promise<ProcessEntry[]>;
+  helperPath?: string | null;
+  queryProcessTree?: () => Promise<TreeResult>;
   queryListeningPorts?: () => Promise<PortInfo[]>;
   now?: () => number;
+  log?: (line: string) => void;          // 소스 결정·변경, 조회 실패만
 }
 export class PortScannerService {
   constructor(deps?: PortScannerDeps);
@@ -81,16 +91,22 @@ export class PortScannerService {
 ```
 
 동작
-- 포트를 먼저 읽고(2초 캐시), `needsTreeRefresh`가 참일 때만 트리를 읽는다.
+- 포트를 먼저 읽고(2초 캐시), `needsTreeRefresh`가 참일 때만 트리를 읽는다. 리스닝을 멈춘 PID는 매 호출에서 `knownListeners`에서 빠진다.
 - 트리 조회는 한 번에 하나만 돈다(동시 호출은 같은 Promise를 기다림).
-- 트리 조회 실패: 이전 트리를 유지하고 60초 동안 재조회하지 않는다. 빈 결과도 실패로 본다.
+- 트리 조회 실패(모든 소스 실패): 이전 트리를 유지하고 60초 동안 재조회하지 않는다.
 - 자손 판정·누적 PID 추적 알고리즘은 1.1.1과 같다.
-- 프로세스 실행은 `execFile` + `windowsHide: true` + stdin 즉시 닫기(wmic가 stdin을 기다리며 멈추는 문제 예방). PowerShell 스크립트는 `-EncodedCommand`(UTF-16LE base64)로 넘겨 인자 따옴표 문제를 없앤다.
-- 실행 파일은 `%SystemRoot%` 기준 절대 경로(`System32\wbem\WMIC.exe`, `System32\WindowsPowerShell\v1.0\powershell.exe`, `System32\NETSTAT.EXE`)로 띄운다.
+- 프로세스 실행은 `execFile` + `windowsHide: true` + stdin 즉시 닫기. 실행 파일은 절대 경로(`%SystemRoot%` 기준, 도우미는 resolve 결과).
 
-PowerShell 스크립트
+### 3-1-b. `native/proc-tree/NexTermProcTree.cs` (신규) + `scripts/build-proc-tree.js`
+
+- 인자 없음. `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)` → stdout에 `pid,parentPid\n` 줄. 성공 0, 실패 1(stderr에 Win32 오류).
+- C# 5 문법만 쓴다. `npm run build`의 마지막 단계(`build:proc-tree`)가 `dist/proc-tree/NexTermProcTree.exe`로 컴파일한다.
+- `package.json`: `build.files`에 `!dist/proc-tree/**`(asar 제외), `build.win.extraResources`에 `proc-tree/NexTermProcTree.exe`.
+
+PowerShell 스크립트 (대체 경로)
 
 ```powershell
+$ProgressPreference = 'SilentlyContinue'
 Get-CimInstance -ClassName Win32_Process -Property ProcessId,ParentProcessId |
   ForEach-Object { '{0},{1}' -f $_.ProcessId, $_.ParentProcessId }
 ```
@@ -127,13 +143,14 @@ export function applyAgentBadge(pane: Element, info: AgentInfo | null | undefine
 
 ## 4. 데이터 흐름
 
-- 포트: 5초 폴링 → netstat(매번, 2초 캐시) → (새 리스닝 PID가 있을 때만) 트리 → 자손 판정 → 워크스페이스별 포트
+- 포트: 5초 폴링 → netstat(매번, 2초 캐시) → 트리(도우미·wmic는 매번 3초 캐시, PowerShell은 새 리스너가 있을 때만) → 자손 판정 → 워크스페이스별 포트
 - 남은 시간: 상태바 렌더 → `formatRemaining` → `t('time.*')` → `usage.reset_suffix`에 끼움
 - 배지: 상태 이벤트 또는 재렌더 → `applyAgentBadge`
 
 ## 5. 예외 처리
 
-- 트리 조회 실패: 이전 트리 유지 + 60초 쉼. 트리가 한 번도 없으면 포트 없음(1.1.1과 같은 결과)
+- 소스 하나 실패(도우미 차단·wmic 없음 등): 다음 소스로 넘어가고, 성공한 소스를 이후 먼저 쓴다
+- 트리 조회 실패(모든 소스): 이전 트리 유지 + 60초 쉼 + 로그 한 줄. 트리가 한 번도 없으면 포트 없음(1.1.1과 같은 결과)
 - netstat 실패: 빈 목록(1.1.1과 같음)
 - `formatRemaining`: 1분 미만·음수 → `time.soon`
 - 배지: `.panel-header`/`.panel-title`이 없으면 아무것도 하지 않음
@@ -142,7 +159,8 @@ export function applyAgentBadge(pane: Element, info: AgentInfo | null | undefine
 
 | 파일 | 내용 |
 |---|---|
-| `tests/port-scanner.test.ts` | 파서 3종(wmic CSV, pid 쌍, netstat IPv4·IPv6·번역된 상태 문자열), `needsTreeRefresh` 규칙, 폴백 소스 선택, 서비스 동작(새 리스닝 PID 때만 트리 조회·60초 만료·실패 뒤 60초 쉼·누적 PID로 끊긴 체인 유지·동시 호출 1회 조회), PowerShell 인코딩 명령 복원 |
+| `tests/port-scanner.test.ts` | 파서 3종(wmic CSV, pid 쌍, netstat IPv4·IPv6·번역된 상태 문자열), `needsTreeRefresh` 규칙(소스별), 폴백 소스 선택·순서, 서비스 동작(도우미·wmic는 폴링마다, 리스닝 전 런처 종료(Codex #1), PowerShell은 새 리스너 때만, PID 재사용(Codex #2), 60초 만료, 실패 뒤 60초 쉼, 누적 PID로 끊긴 체인 유지, 동시 호출 1회 조회, 진단 로그), PowerShell 인코딩 명령 복원 |
+| `tests/proc-tree-helper.test.ts` | 빌드 스크립트·extraResources·asar 제외 설정, 도우미 경로 해석(패키지·개발·없음) |
 | `tests/usage-service.test.ts` | `formatRemaining` 4개 언어 출력, 다른 언어에서 한국어 미노출 |
 | `tests/agent-badge.test.ts` | `describeAgentBadge`, 가짜 DOM에 `applyAgentBadge` 두 번 적용 시 배지 1개·idle이면 제거·패널 클래스 토글 |
 
@@ -150,4 +168,5 @@ UI는 실제 앱을 띄워 확인한다(review.md에 스크린숏).
 
 ## 7. 개선 포인트
 
-- 자식 콘솔 감시(`terminal-service.ts`)도 같은 트리 소스를 쓰도록 옮기려면 상주 조회기나 네이티브 도우미가 필요하다(2초 주기 + CommandLine).
+- 자식 콘솔 감시(`terminal-service.ts`, 배치 파일 `start` 콘솔 가로채기)는 아직 wmic(2초 주기, Name·CommandLine)에 의존한다. 도우미에 이름·명령줄 출력을 더하면(명령줄은 PEB 읽기 필요) 같은 방식으로 옮길 수 있다.
+- 누적 PID 시작점이 재사용 PID를 따라가는 취약점(1.1.1부터, Codex 1차 #2 후반)은 PID+생성 시각을 식별자로 쓰면 없앨 수 있다. 도우미가 생성 시각을 내도록 넓히는 것이 다음 단계다.

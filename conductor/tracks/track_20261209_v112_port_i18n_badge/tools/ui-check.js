@@ -125,7 +125,7 @@ async function main() {
   const wmicPath = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'wbem', 'WMIC.exe');
   check('이 PC에 WMIC.exe 없음 (wmic 없는 Windows 11 조건)', !fs.existsSync(wmicPath), wmicPath);
 
-  const { app, win } = await launch({});
+  const { app, win, userDataDir } = await launch({});
   try {
     // 비활성 워크스페이스 터미널은 처음 열 때 만들어지므로 한 바퀴 돈다
     await sleep(2500);
@@ -145,6 +145,13 @@ async function main() {
     console.log('sidebar', JSON.stringify(ports));
     check('사이드바 todo-app에 :5173 (localhost=::1, npm run dev 체인)', ports.some((p) => /todo-app/.test(p.name) && p.ports.includes('5173')), JSON.stringify(ports));
     check('사이드바 api-server에 :8080 (127.0.0.1)', ports.some((p) => /api-server/.test(p.name) && p.ports.includes('8080')), JSON.stringify(ports));
+    // 어떤 트리 소스로 읽었는지 — main 로그(userData/logs)에 소스가 정해질 때 한 줄 남는다
+    const logDir = path.join(userDataDir, 'logs');
+    const logText = fs.existsSync(logDir)
+      ? fs.readdirSync(logDir).map((f) => fs.readFileSync(path.join(logDir, f), 'utf8')).join('\n')
+      : '';
+    const srcLine = (logText.match(/프로세스 트리 소스: [^\r\n]+/) || [''])[0];
+    check('프로세스 트리 소스 = helper (NexTermProcTree.exe)', /트리 소스: helper/.test(logText), srcLine);
 
     // 상태바 남은 시간 (영어)
     let usage = '';

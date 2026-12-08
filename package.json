@@ -7,7 +7,7 @@
     "build:main": "tsc",
     "typecheck:renderer": "tsc -p tsconfig.renderer.json",
     "build:renderer": "npm run typecheck:renderer && node scripts/build-renderer.js",
-    "build": "npm run build:main && npm run build:renderer && npm run build:store-helper",
+    "build": "npm run build:main && npm run build:renderer && npm run build:store-helper && npm run build:proc-tree",
     "start": "npm run build && electron .",
     "dev": "npm run build && electron . --dev",
     "dev:watch": "node scripts/build-renderer.js --watch",
@@ -19,7 +19,8 @@
     "dist:all": "npm run build && electron-builder --win --mac",
     "test": "vitest run",
     "test:watch": "vitest",
-    "build:store-helper": "node scripts/build-store-helper.js"
+    "build:store-helper": "node scripts/build-store-helper.js",
+    "build:proc-tree": "node scripts/build-proc-tree.js"
   },
   "author": "",
   "license": "MIT",
@@ -51,7 +52,8 @@
       "src/renderer/**/*",
       "assets/**/*",
       "node_modules/**/*",
-      "!dist/store-helper/**"
+      "!dist/store-helper/**",
+      "!dist/proc-tree/**"
     ],
     "asarUnpack": [
       "node_modules/node-pty/**/*"
@@ -84,6 +86,10 @@
         {
           "from": "dist/store-helper/NexTermStore.exe",
           "to": "store-helper/NexTermStore.exe"
+        },
+        {
+          "from": "dist/proc-tree/NexTermProcTree.exe",
+          "to": "proc-tree/NexTermProcTree.exe"
         }
       ]
     },
