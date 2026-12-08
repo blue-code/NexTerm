@@ -21,6 +21,7 @@ namespace NexTermProcTree
     internal static class Program
     {
         private const uint TH32CS_SNAPPROCESS = 0x00000002;
+        private const int ERROR_NO_MORE_FILES = 18;
         private static readonly IntPtr INVALID_HANDLE_VALUE = new IntPtr(-1);
 
         [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
@@ -76,6 +77,14 @@ namespace NexTermProcTree
                     sb.Append(entry.th32ProcessID).Append(',').Append(entry.th32ParentProcessID).Append('\n');
                 }
                 while (Process32NextW(snapshot, ref entry));
+
+                // 끝까지 돈 게 아니라 중간에 실패했으면 일부 목록으로 잘못 귀속하지 않게 실패로 알린다(호출 쪽은 wmic·PowerShell로 내려감)
+                int lastError = Marshal.GetLastWin32Error();
+                if (lastError != ERROR_NO_MORE_FILES)
+                {
+                    Console.Error.WriteLine("Process32Next failed: " + lastError);
+                    return 1;
+                }
             }
             finally
             {

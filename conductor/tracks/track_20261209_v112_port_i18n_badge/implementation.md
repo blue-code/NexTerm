@@ -92,6 +92,9 @@ export class PortScannerService {
 
 동작
 - 포트를 먼저 읽고(2초 캐시), `needsTreeRefresh`가 참일 때만 트리를 읽는다. 리스닝을 멈춘 PID는 매 호출에서 `knownListeners`에서 빠진다.
+- 트리 조회가 끝나면 `knownListeners` = 조회 시작 때 리스닝 PID − 조회 도중 다른 호출이 본 리스닝 중단 PID.
+- `createFallbackTreeQuery(sources, { now?, retryTopAfterMs = 5분 })`: 아래 소스로 내려간 뒤 5분마다 맨 위부터 다시 시도.
+- PowerShell 경로의 알려진 한계: 리스닝 전 런처 종료, 폴링 사이 PID 재사용(중단 미관측). 도우미·wmic 경로에는 없다.
 - 트리 조회는 한 번에 하나만 돈다(동시 호출은 같은 Promise를 기다림).
 - 트리 조회 실패(모든 소스 실패): 이전 트리를 유지하고 60초 동안 재조회하지 않는다.
 - 자손 판정·누적 PID 추적 알고리즘은 1.1.1과 같다.
@@ -99,7 +102,7 @@ export class PortScannerService {
 
 ### 3-1-b. `native/proc-tree/NexTermProcTree.cs` (신규) + `scripts/build-proc-tree.js`
 
-- 인자 없음. `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)` → stdout에 `pid,parentPid\n` 줄. 성공 0, 실패 1(stderr에 Win32 오류).
+- 인자 없음. `CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS)` → stdout에 `pid,parentPid\n` 줄. 성공 0, 실패 1(stderr에 Win32 오류). 열거가 ERROR_NO_MORE_FILES 말고 다른 이유로 끝나면 일부 목록을 내지 않고 실패한다.
 - C# 5 문법만 쓴다. `npm run build`의 마지막 단계(`build:proc-tree`)가 `dist/proc-tree/NexTermProcTree.exe`로 컴파일한다.
 - `package.json`: `build.files`에 `!dist/proc-tree/**`(asar 제외), `build.win.extraResources`에 `proc-tree/NexTermProcTree.exe`.
 

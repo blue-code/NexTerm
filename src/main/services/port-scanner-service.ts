@@ -137,17 +137,31 @@ export interface TreeSource {
   run: () => Promise<ProcessEntry[]>;
 }
 
-/** 소스를 순서대로 시도하고, 처음 성공한 소스를 이후에도 먼저 쓴다. 빈 결과는 실패로 본다 */
-export function createFallbackTreeQuery(sources: TreeSource[]): TreeQuery {
+/**
+ * 소스를 순서대로 시도하고, 처음 성공한 소스를 이후에도 먼저 쓴다. 빈 결과는 실패로 본다.
+ * 아래 소스로 내려간 뒤에는 retryTopAfterMs(기본 5분)마다 맨 위부터 다시 시도한다 —
+ * 첫 실행 백신 검사 같은 일시 실패 한 번으로 세션 내내 비싼 PowerShell에 머물지 않게.
+ */
+export function createFallbackTreeQuery(
+  sources: TreeSource[],
+  opts: { now?: () => number; retryTopAfterMs?: number } = {},
+): TreeQuery {
+  const now = opts.now ?? Date.now;
+  const retryTopAfterMs = opts.retryTopAfterMs ?? 5 * 60_000;
   let preferred = 0;
+  let preferredSince = 0;
   return async () => {
+    if (preferred > 0 && now() - preferredSince >= retryTopAfterMs) preferred = 0;
     let lastError: unknown = new Error('프로세스 트리 소스 없음');
     for (let i = 0; i < sources.length; i++) {
       const idx = (preferred + i) % sources.length;
       try {
         const entries = await sources[idx].run();
         if (entries.length === 0) throw new Error('빈 프로세스 목록');
-        preferred = idx;
+        if (idx !== preferred) {
+          preferred = idx;
+          preferredSince = now();
+        }
         return { entries, source: sources[idx].name };
       } catch (err) {
         lastError = err;
@@ -282,6 +296,10 @@ export class PortScannerService {
   private treeRetryAfter = 0;
   // 스냅숏 때부터 끊기지 않고 리스닝 중인 PID (PowerShell 경로의 재조회 판단용)
   private knownListeners = new Set<number>();
+  // 진행 중인 트리 조회가 시작될 때의 리스닝 PID와, 조회 도중 다른 호출이 본 리스닝 중단
+  // — 조회가 끝날 때 시작 시점 목록으로 덮어쓰면 그 사이 관측한 중단(=PID 재사용 가능성)을 잃는다(Codex 2차)
+  private refreshStartListening: Set<number> | null = null;
+  private stoppedDuringRefresh = new Set<number>();
   private portCache: { data: PortInfo[]; timestamp: number } | null = null;
 
   // 누적 PID 추적: conpty PID → 지금까지 관측된 모든 자손 PID
@@ -377,6 +395,11 @@ export class PortScannerService {
     for (const pid of this.knownListeners) {
       if (!listening.has(pid)) this.knownListeners.delete(pid);
     }
+    if (this.refreshStartListening) {
+      for (const pid of this.refreshStartListening) {
+        if (!listening.has(pid)) this.stoppedDuringRefresh.add(pid);
+      }
+    }
     if (this.treeInFlight) return this.treeInFlight;
 
     const now = this.now();
@@ -389,13 +412,16 @@ export class PortScannerService {
     });
     if (!refresh) return this.tree?.entries ?? [];
 
+    this.refreshStartListening = listening;
+    this.stoppedDuringRefresh = new Set();
     this.treeInFlight = (async () => {
       try {
         const { entries, source } = await this.queryProcessTree();
         if (source !== this.tree?.source) this.log(`포트 스캐너 프로세스 트리 소스: ${source} (프로세스 ${entries.length}개)`);
         this.tree = { entries, takenAt: this.now(), source };
-        // 스냅숏 시점에 리스닝 중이던 PID는 이 스냅숏으로 판단한다(조회 뒤에도 트리에 없으면 이미 죽은 것)
-        this.knownListeners = new Set(listening);
+        // 스냅숏 시점에 리스닝 중이던 PID는 이 스냅숏으로 판단한다(조회 뒤에도 트리에 없으면 이미 죽은 것).
+        // 단, 조회 도중 다른 호출이 리스닝 중단을 본 PID는 빼서 다음에 다시 리스닝하면 새로 읽게 한다
+        this.knownListeners = new Set([...listening].filter((pid) => !this.stoppedDuringRefresh.has(pid)));
         return entries;
       } catch (err) {
         this.treeRetryAfter = this.now() + TREE_FAILURE_BACKOFF_MS;
@@ -403,6 +429,7 @@ export class PortScannerService {
         return this.tree?.entries ?? [];
       } finally {
         this.treeInFlight = null;
+        this.refreshStartListening = null;
       }
     })();
     return this.treeInFlight;

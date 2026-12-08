@@ -124,6 +124,25 @@ describe('createFallbackTreeQuery', () => {
     expect(ps).toHaveBeenCalledTimes(2);
   });
 
+  it('아래 소스로 내려간 뒤 5분이 지나면 위 소스를 다시 시도한다 (일시 실패로 세션 내내 PowerShell에 머물지 않게)', async () => {
+    let now = 0;
+    let helperFails = true;
+    const helper = vi.fn(async () => { if (helperFails) throw new Error('timeout'); return tree; });
+    const ps = vi.fn(async () => tree);
+    const query = createFallbackTreeQuery(
+      [{ name: 'helper', run: helper }, { name: 'powershell', run: ps }],
+      { now: () => now },
+    );
+    expect((await query()).source).toBe('powershell');
+    helperFails = false;
+    now += 60_000;
+    expect((await query()).source).toBe('powershell');
+    expect(helper).toHaveBeenCalledTimes(1);
+    now += 5 * 60_000;
+    expect((await query()).source).toBe('helper');
+    expect(helper).toHaveBeenCalledTimes(2);
+  });
+
   it('빈 결과도 실패로 보고 다음 소스로 넘어간다', async () => {
     const empty = vi.fn(async () => [] as ProcessEntry[]);
     const ps = vi.fn(async () => tree);
@@ -237,9 +256,9 @@ describe('PortScannerService', () => {
     expect(await t.svc.scanByPids([100])).toEqual({ 100: [] });
   });
 
-  describe('가벼운 소스(도우미·wmic)', () => {
+  describe.each(['helper', 'wmic'] as const)('가벼운 소스 (%s)', (cheap) => {
     it('폴링마다(3초 이상 간격) 트리를 다시 읽는다', async () => {
-      const t = setup({ source: 'helper' });
+      const t = setup({ source: cheap });
       await t.svc.scanByPids([100]);
       t.advance(1_000);
       await t.svc.scanByPids([100]); // 3초 안 — 캐시
@@ -251,7 +270,7 @@ describe('PortScannerService', () => {
     });
 
     it('리스닝 전에 중간 프로세스가 죽어도, 살아 있을 때 본 관계로 귀속한다 (Codex 1차 #1)', async () => {
-      const t = setup({ source: 'helper', tree: [{ pid: 100, parentPid: 1 }], ports: [] });
+      const t = setup({ source: cheap, tree: [{ pid: 100, parentPid: 1 }], ports: [] });
       expect(await t.svc.scanByPids([100])).toEqual({ 100: [] });
       // 5초: 런처(200)가 서버(300)를 띄웠지만 아직 리스닝 전
       t.advance(5_000);
@@ -309,6 +328,37 @@ describe('PortScannerService', () => {
       t.setPorts([{ port: 5173, pid: 300 }, { port: 9000, pid: 900 }]);
       await t.svc.scanByPids([100]);
       expect(t.queryProcessTree).toHaveBeenCalledTimes(2);
+    });
+
+    it('트리 조회 중에 다른 호출이 본 리스닝 중단을 조회 완료가 덮어쓰지 않는다 (Codex 2차 #2)', async () => {
+      let now = 0;
+      let ports: PortInfo[] = [{ port: 5173, pid: 300 }];
+      let tree: ProcessEntry[] = baseTree;
+      let release: (() => void) | null = null;
+      const queryProcessTree = vi.fn(() => new Promise<{ entries: ProcessEntry[]; source: TreeSourceName }>((resolve) => {
+        const snapshot = tree;
+        release = () => resolve({ entries: snapshot, source: 'powershell' });
+      }));
+      const svc = new PortScannerService({ queryProcessTree, queryListeningPorts: async () => ports, now: () => now });
+
+      const first = svc.scanByPids([100]);           // 리스닝 [300]으로 트리 조회 시작 (오래 걸림)
+      await new Promise((r) => setTimeout(r, 0));
+      now += 2_500;                                   // 포트 캐시 만료
+      ports = [];                                     // 300이 리스닝을 멈춤 — 이 호출이 관측
+      const second = svc.scanByPids([100]);
+      await new Promise((r) => setTimeout(r, 0));
+      release!();
+      await Promise.all([first, second]);
+
+      // 다른 프로그램(900)의 자식이 PID 300을 재사용해 9000을 연다
+      now += 5_000;
+      tree = [{ pid: 100, parentPid: 1 }, { pid: 900, parentPid: 1 }, { pid: 300, parentPid: 900 }];
+      ports = [{ port: 9000, pid: 300 }];
+      const third = svc.scanByPids([100]);
+      await new Promise((r) => setTimeout(r, 0));
+      release!();
+      expect(await third).toEqual({ 100: [] });
+      expect(queryProcessTree).toHaveBeenCalledTimes(2);
     });
 
     it('조회 뒤에도 트리에 없는 리스닝 PID 때문에 매번 다시 읽지는 않는다', async () => {
